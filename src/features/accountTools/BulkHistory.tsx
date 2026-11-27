@@ -242,7 +242,7 @@ export default function BulkHistory({
                 ['policy', '92px'],
                 ['started', '156px'],
                 ['ended', '156px'],
-                ['actions', '196px'],
+                ['actions', '296px'],
               ].map(([name, width]) => (
                 <col key={name} style={{ width }} />
               ))}

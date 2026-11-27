@@ -2114,10 +2114,15 @@ body .account-tools-dialog.zl-dialog {
   }
   .bulk-history__actions {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 6px;
+    padding: 6px 0;
+    > button,
+    > details {
+      flex: 0 0 auto;
+    }
   }
   .bulk-history__more {
     position: relative;
