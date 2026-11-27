@@ -2114,9 +2114,9 @@ body .account-tools-dialog.zl-dialog {
   }
   .bulk-history__actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 6px;
     padding: 6px 0;
     > button,
