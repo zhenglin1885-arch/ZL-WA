@@ -376,9 +376,7 @@ export default function CustomerPanel({
         </button>
       </div>
       {bundle ? (
-        context?.chat?.group ? (
-          <p>群聊不显示客户资料，可在聊天列表中填写快速备注。</p>
-        ) : context?.chat ? (
+        context?.chat ? (
           <CustomerEditor
             key={`${bundle.owner}:${canonical}:${context.token}`}
             runtime={runtime}
@@ -387,7 +385,7 @@ export default function CustomerPanel({
             contact={context.chat}
           />
         ) : (
-          <p>请先打开一个私聊联系人，再查看客户资料。</p>
+          <p>请先打开一个联系人或群聊，再查看客户资料。</p>
         )
       ) : (
         <p>

@@ -128,6 +128,35 @@ describe('local WhatsApp customers and unlimited pins', () => {
     expect(new CustomerStore(path).profile(owner, id).flags).toEqual(existing);
   });
 
+  it.each(['33333@c.us', '11111-22222@g.us'])(
+    'persists the new Bitcoin marker alongside existing flags for %s',
+    id => {
+      const existing = ['vip', 'priority', 'follow', 'signup', 'deposit'];
+      store.patch(owner, id, { flags: existing, notes: '保留原有资料' });
+      store.patch(owner, id, {
+        flags: ['bitcoin', ...existing],
+        remarkName: '新备注',
+      });
+      const restored = new CustomerStore(path);
+      expect(restored.profile(owner, id)).toMatchObject({
+        flags: ['bitcoin', ...existing],
+        notes: '保留原有资料',
+        remarkName: '新备注',
+      });
+      expect(restored.bundle(owner).summaries[id].flags).toEqual([
+        'bitcoin',
+        ...existing,
+      ]);
+      const other = '8613800000002@c.us';
+      restored.bind([other]);
+      expect(restored.profile(other, id)).toEqual(emptyCustomer());
+      restored.patch(owner, id, { flags: existing });
+      expect(new CustomerStore(path).profile(owner, id).flags).toEqual(
+        existing,
+      );
+    },
+  );
+
   it('rejects invalid identities and invalid fields without changing stored values', () => {
     expect(() => store.bind(['bad'])).toThrow();
     expect(() => store.pin(owner, '__proto__', 'pin')).toThrow();

@@ -723,12 +723,12 @@
   }
   .customer-flag-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: $zl-size-8;
     margin-top: $zl-size-12;
   }
   .customer-flag-grid button {
-    grid-column: span 2;
+    grid-column: auto;
     min-width: 0;
     display: flex;
     gap: $zl-size-8;
@@ -738,10 +738,6 @@
     min-height: $zl-size-54;
     margin: 0;
     background: transparent;
-  }
-  .customer-flag-grid button.customer-flag--vip,
-  .customer-flag-grid button.customer-flag--priority {
-    grid-column: span 3;
   }
   .customer-flag--vip {
     color: #ffcf00;

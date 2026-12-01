@@ -672,6 +672,7 @@ export function customerTick(
     box.className = 'zl-customer-flags';
     box.dataset.zlCustomers = 'flags';
     const design = {
+      bitcoin: ['₿', '#ffb300', '₿'],
       vip: ['S', '#ffcf00', 'S'],
       priority: ['A', '#ff304f', 'A'],
       follow: ['B', '#2196ff', 'B'],
