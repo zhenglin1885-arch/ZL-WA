@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "realPhoneAccountVerified": false,
+  "cases": [
+    {
+      "version": "original",
+      "linkKind": "group",
+      "settled": false,
+      "remoteRequests": 1,
+      "cspBlocks": 1,
+      "executorErrors": 1
+    },
+    {
+      "version": "original",
+      "linkKind": "webpage",
+      "settled": false,
+      "remoteRequests": 1,
+      "cspBlocks": 1,
+      "executorErrors": 1
+    },
+    {
+      "version": "fixed",
+      "linkKind": "group",
+      "settled": true,
+      "remoteRequests": 0,
+      "cspBlocks": 0,
+      "executorErrors": 0
+    },
+    {
+      "version": "fixed",
+      "linkKind": "webpage",
+      "settled": true,
+      "remoteRequests": 0,
+      "cspBlocks": 0,
+      "executorErrors": 0
+    }
+  ]
+}

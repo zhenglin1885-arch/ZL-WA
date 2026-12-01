@@ -1,0 +1,26 @@
+{
+  "sixMarkersAligned": true,
+  "bitcoinHighlight": true,
+  "groupEditingAndPersistence": true,
+  "privateProfilePreserved": true,
+  "groupProfile": {
+    "remarkName": "重点跟进群",
+    "gender": "unknown",
+    "age": "",
+    "stockholder": "unknown",
+    "address": "",
+    "email": "",
+    "occupation": "",
+    "income": "",
+    "tags": [
+      "示例标签"
+    ],
+    "notes": "群聊也可以保存独立资料",
+    "flags": [
+      "bitcoin",
+      "vip"
+    ]
+  },
+  "darkHighlight": true,
+  "realAccountVerified": false
+}

@@ -1,0 +1,29 @@
+{
+  "version": "7.3.10",
+  "sourceBase": "99b0c4519208ea0b6825d13d7a88a42dc486a294",
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "unitTests": {
+    "passed": 1000,
+    "skipped": 2,
+    "total": 1002,
+    "suitesPassed": 90
+  },
+  "realAccountVerified": false,
+  "packagingFiles": [
+    ".github/workflows/windows-native-preview-customers-test26.yml",
+    "docs/NATIVE-PREVIEW-CUSTOMERS-TEST26.md",
+    "qa/native-preview-customers-test26.json",
+    "qa/native-preview-proof-test26.json",
+    "qa/customer-profiles-proof-test26.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-native-preview-customers-test26.yml": "f5141d83ad46a83b5dcf28c3820a366db687b64879d039e62c8ec36576de4cd8",
+    "docs/NATIVE-PREVIEW-CUSTOMERS-TEST26.md": "e4dfa5d3e5cbc8b1a9a34d665c6d7ec9db174c794062adb63656031b3715ee00",
+    "qa/native-preview-proof-test26.json": "048ab09ddee23d114912cb4e174879dd123669d1a2f0da9c12f824649c6fbd1d",
+    "qa/customer-profiles-proof-test26.json": "5e96fc789f809d8e6ee70d8a20751fb052f8ac855710d5492129fb4a1cb43202"
+  }
+}

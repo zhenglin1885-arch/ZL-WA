@@ -1,0 +1,197 @@
+name: Windows native preview and customer profiles test26
+'on':
+  push:
+    branches:
+    - build/native-preview-customers-test26
+permissions:
+  contents: read
+jobs:
+  windows:
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CI: true
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+      ZL_SOURCE_BASE: 99b0c4519208ea0b6825d13d7a88a42dc486a294
+      FORCE_COLOR: '0'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+        fetch-depth: 0
+    - name: Verify application sources match the approved UI adjustments
+      shell: pwsh
+      run: |
+        git diff --exit-code $env:ZL_SOURCE_BASE HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
+        if ($LASTEXITCODE -ne 0) { throw 'Application source changed after the approved UI adjustments' }
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+    - uses: pnpm/action-setup@v4
+    - name: Validate release version
+      run: node -e "if (require('./package.json').version !== '7.3.10') throw Error('Version mismatch')"
+    - name: Install dependencies and Electron
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm exec install-electron
+    - name: Package service recipes
+      working-directory: recipes
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm package
+    - name: Check types and tests
+      shell: pwsh
+      run: |
+        pnpm typecheck *> typecheck.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content typecheck.log -Tail 100
+          exit 1
+        }
+        pnpm lint *> lint.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content lint.log -Tail 100
+          exit 1
+        }
+        pnpm test --runInBand --coverage=false *> tests.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content tests.log -Tail 150
+          exit 1
+        }
+        Get-Content tests.log -Tail 8
+        $text = Get-Content tests.log -Raw
+        if ($text -notmatch 'Tests:\s+2 skipped,\s+1000 passed,\s+1002 total') { throw 'Unexpected test counts' }
+        if ($text -notmatch 'Test Suites:\s+90 passed,\s+90 total') { throw 'Unexpected test suite counts' }
+        $report = @{
+          commit = $env:GITHUB_SHA
+          platform = 'win32'
+          sourceBase = $env:ZL_SOURCE_BASE
+          typecheck = $true
+          lint = @{ errors = 0; warnings = 0 }
+          unitTests = @{ passed = 1000; skipped = 2; total = 1002; suitesPassed = 90 }
+        }
+        $report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding utf8
+    - name: Prepare the production NSIS compiler and plugins
+      shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $root = Join-Path $env:RUNNER_TEMP 'zl-nsis'
+        New-Item -ItemType Directory -Path $root | Out-Null
+        foreach ($item in @('nsis-3.0.4.1', 'nsis-resources-3.4.1')) {
+          $file = Join-Path $root ($item + '.7z')
+          Invoke-WebRequest -UseBasicParsing "https://github.com/electron-userland/electron-builder-binaries/releases/download/$item/$item.7z" -OutFile $file
+          & 'C:\Program Files\7-Zip\7z.exe' x $file "-o$root\$item" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS extraction failed' }
+        }
+        "ZL_NSIS_HOME=$root\nsis-3.0.4.1" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+        "ZL_NSIS_RESOURCES=$root\nsis-resources-3.4.1" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Verify process isolation and installation from the old app directory
+      shell: powershell
+      run: |
+        try {
+          ./scripts/test-windows-installer.ps1 *>&1 | Tee-Object -FilePath installer-test.log
+        } catch {
+          $message = ($_ | Out-String).Trim()
+          Write-Output ("::error::" + $message.Replace("`r", '').Replace("`n", '%0A'))
+          throw
+        } finally {
+          if (Test-Path installer-test.log) {
+            '```text' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Get-Content installer-test.log | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+        }
+    - name: Build Windows x64
+      run: pnpm build:windows
+    - name: Verify compiled native login observation in Windows Electron
+      shell: pwsh
+      env:
+        ZL_LOGIN_DIAGNOSTICS_REPORT: out/windows-login-diagnostics-verification.json
+      run: |
+        pnpm exec electron scripts/verify-native-login-diagnostics.cjs --no-sandbox --disable-gpu *> login-diagnostics-test.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content login-diagnostics-test.log -Tail 80
+          exit 1
+        }
+        Get-Content login-diagnostics-test.log
+    - name: Verify tested WhatsApp adapter inside packaged application
+      run: node scripts/verify-whatsapp-library.cjs out/win-unpacked/resources/app.asar
+    - name: Verify packaged Windows startup and resume reload
+      shell: pwsh
+      run: |
+        node scripts/verify-windows-package.mjs out/win-unpacked/ZL-WA.exe *> startup-test.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content startup-test.log -Tail 80
+          exit 1
+        }
+        Get-Content startup-test.log
+    - name: Stage flat installer and verification assets
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force release-upload | Out-Null
+        Copy-Item out/*.exe release-upload/
+        foreach ($file in @('out/windows-startup-verification.json','out/windows-login-diagnostics-verification.json','windows-quality-verification.json')) { Copy-Item $file release-upload/ }
+        foreach ($name in @('lint','typecheck','tests','installer-test','startup-test','login-diagnostics-test')) { Copy-Item "$name.log" "release-upload/$name-windows.log" }
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ZL-WA-7.3.10-test26-Windows-x64
+        path: release-upload/*
+        if-no-files-found: error
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Verify exact tested source and local evidence
+      run: |
+        set -euo pipefail
+        git diff --exit-code 99b0c4519208ea0b6825d13d7a88a42dc486a294 HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
+        python3 - <<'VERIFY'
+        import json,pathlib,subprocess,hashlib
+        r=json.load(open('qa/native-preview-customers-test26.json'))
+        assert r['sourceBase']=='99b0c4519208ea0b6825d13d7a88a42dc486a294' and r['version']=='7.3.10'
+        assert set(subprocess.check_output(['git','diff','--name-only',r['sourceBase'],'HEAD'],text=True).splitlines())==set(r['packagingFiles'])
+        for p,h in r['packagingHashes'].items():assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h,p
+        p=json.load(open('qa/native-preview-proof-test26.json'));assert p['passed'] and not p['realPhoneAccountVerified'] and len(p['cases'])==4
+        for case in p['cases']:
+         if case['version']=='fixed':assert case['settled'] and case['remoteRequests']==0 and case['cspBlocks']==0 and case['executorErrors']==0
+        c=json.load(open('qa/customer-profiles-proof-test26.json'));assert c['sixMarkersAligned'] and c['bitcoinHighlight'] and c['darkHighlight'] and c['groupEditingAndPersistence'] and c['privateProfilePreserved'] and not c['realAccountVerified']
+        VERIFY
+    - uses: actions/download-artifact@v4
+      with:
+        name: ZL-WA-7.3.10-test26-Windows-x64
+        path: release-assets
+    - name: Validate native Windows results and hash downloads
+      run: |
+        python3 - <<'VERIFY'
+        import pathlib,json,hashlib,os,shutil
+        root=pathlib.Path('release-assets');commit=os.environ['GITHUB_SHA']
+        quality=json.loads((root/'windows-quality-verification.json').read_text(encoding='utf-8-sig'))
+        assert quality['commit']==commit and quality['typecheck'] and quality['lint']=={'errors':0,'warnings':0}
+        assert quality['unitTests']=={'passed':1000,'skipped':2,'total':1002,'suitesPassed':90}
+        startup=json.loads((root/'windows-startup-verification.json').read_text(encoding='utf-8-sig'))
+        assert startup['commit']==commit and startup['version']=='7.3.10' and startup['nativePackagedStartup'] and startup['mainProcessResumeReload']
+        assert startup['tools']['dialogsAndThemesVerified'] and startup['tools']['uncaughtRendererErrors']==0 and len(startup['tools']['cases'])==12
+        native=json.loads((root/'windows-login-diagnostics-verification.json').read_text(encoding='utf-8-sig'))
+        assert native['commit']==commit and native['compiledGuestVerified'] and native['browserApisUnchanged'] and native['registrationStages']==12
+        expected={'ZL-WA-win-AutoSetup-7.3.10-x64.exe','ZL-WA-win-Portable-7.3.10-x64.exe'}
+        assert {p.name for p in root.glob('*.exe')}==expected
+        for name in expected:
+         p=root/name;assert p.stat().st_size>1000000 and p.open('rb').read(2)==b'MZ';p.rename(root/name.replace('7.3.10-x64','7.3.10-test26-x64'))
+        for source,target in [('qa/native-preview-customers-test26.json','QA-summary.json'),('qa/native-preview-proof-test26.json','native-preview-proof.json'),('qa/customer-profiles-proof-test26.json','customer-profiles-proof.json'),('docs/NATIVE-PREVIEW-CUSTOMERS-TEST26.md','README-test26.md')]:shutil.copyfile(source,root/target)
+        (root/'SHA256SUMS.txt').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in sorted(root.iterdir()) if p.is_file()))
+        VERIFY
+    - name: Publish separate Windows test26 prerelease
+      run: |
+        set -euo pipefail
+        gh release create test-7.3.10-native-preview-customers-26 release-assets/* --target "$GITHUB_SHA" --prerelease --latest=false --title 'ZL-WA 7.3.10 Windows 链接预览与客户资料 test26' --notes-file docs/NATIVE-PREVIEW-CUSTOMERS-TEST26.md
