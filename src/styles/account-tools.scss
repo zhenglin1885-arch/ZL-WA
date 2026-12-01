@@ -727,6 +727,14 @@
     gap: $zl-size-8;
     margin-top: $zl-size-12;
   }
+  .customer-flag-grid .customer-letter-icon {
+    width: 38px;
+    height: 44px;
+  }
+  .customer-flag-grid .customer-flag--bitcoin .customer-letter-icon {
+    width: 40px;
+    height: 40px;
+  }
   .customer-flag-grid button {
     grid-column: auto;
     min-width: 0;
