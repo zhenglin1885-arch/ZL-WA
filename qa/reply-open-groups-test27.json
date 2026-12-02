@@ -1,0 +1,27 @@
+{
+  "version": "7.3.10",
+  "sourceBase": "50d109e52fcc4c1f0df4c638fab2f5bc6c7a5ebb",
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "unitTests": {
+    "passed": 1000,
+    "skipped": 2,
+    "total": 1002,
+    "suitesPassed": 90
+  },
+  "realAccountVerified": false,
+  "packagingFiles": [
+    ".github/workflows/windows-reply-open-groups-test27.yml",
+    "docs/REPLY-OPEN-GROUPS-TEST27.md",
+    "qa/reply-open-groups-test27.json",
+    "qa/reply-open-groups-proof-test27.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-reply-open-groups-test27.yml": "9e52470b59720d360ccdbead0b2fa3673b701a8e8a89f3e2aa9db9d18adea430",
+    "docs/REPLY-OPEN-GROUPS-TEST27.md": "6a49c4b27e452459816cea00cbe25e038ef927779711a875fcb277fa0cf287a9",
+    "qa/reply-open-groups-proof-test27.json": "dbd0928dfa91eda9726d3f53586495658f1bcedc6c2397e3034207a4bfd5efae"
+  }
+}

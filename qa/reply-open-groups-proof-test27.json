@@ -1,0 +1,98 @@
+{
+  "passed": true,
+  "modes": [
+    {
+      "replyMode": false,
+      "initial": [
+        "A:10001@g.us",
+        "A:40001@g.us",
+        "A:50001@c.us",
+        "A:60001@lid",
+        "B:20001@g.us",
+        "B:50001@c.us"
+      ],
+      "groups": [
+        "A:10001@g.us",
+        "A:40001@g.us",
+        "B:20001@g.us"
+      ],
+      "privateChats": [
+        "A:50001@c.us",
+        "A:60001@lid",
+        "B:50001@c.us"
+      ],
+      "archived": [
+        "A:40001@g.us"
+      ],
+      "afterClosure": [
+        "A:40001@g.us",
+        "B:20001@g.us"
+      ],
+      "calls": [
+        {
+          "account": "A",
+          "openOnly": true
+        },
+        {
+          "account": "B",
+          "openOnly": true
+        },
+        {
+          "account": "A",
+          "openOnly": true
+        },
+        {
+          "account": "B",
+          "openOnly": true
+        }
+      ]
+    },
+    {
+      "replyMode": true,
+      "initial": [
+        "A:10001@g.us",
+        "A:40001@g.us",
+        "A:50001@c.us",
+        "A:60001@lid",
+        "B:20001@g.us",
+        "B:50001@c.us"
+      ],
+      "groups": [
+        "A:10001@g.us",
+        "A:40001@g.us",
+        "B:20001@g.us"
+      ],
+      "privateChats": [
+        "A:50001@c.us",
+        "A:60001@lid",
+        "B:50001@c.us"
+      ],
+      "archived": [
+        "A:40001@g.us"
+      ],
+      "afterClosure": [
+        "A:40001@g.us",
+        "B:20001@g.us"
+      ],
+      "calls": [
+        {
+          "account": "A",
+          "openOnly": true
+        },
+        {
+          "account": "B",
+          "openOnly": true
+        },
+        {
+          "account": "A",
+          "openOnly": true
+        },
+        {
+          "account": "B",
+          "openOnly": true
+        }
+      ]
+    }
+  ],
+  "noMessagesSent": true
+}
