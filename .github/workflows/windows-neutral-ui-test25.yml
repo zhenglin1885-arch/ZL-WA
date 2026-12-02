@@ -1,8 +1,8 @@
-name: Windows neutral UI second round test25
+name: Windows quoted reply open groups test27
 'on':
   push:
     branches:
-    - build/neutral-ui-test25
+    - build/reply-open-groups-test27
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,7 @@ jobs:
     env:
       CI: true
       CSC_IDENTITY_AUTO_DISCOVERY: false
-      ZL_SOURCE_BASE: 97241ffbdeb18b3e902c7a59f35224c229c3c5ec
+      ZL_SOURCE_BASE: 50d109e52fcc4c1f0df4c638fab2f5bc6c7a5ebb
       FORCE_COLOR: '0'
     steps:
     - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
         node-version-file: .nvmrc
     - uses: pnpm/action-setup@v4
     - name: Validate release version
-      run: node -e "if (require('./package.json').version !== '7.3.9') throw Error('Version mismatch')"
+      run: node -e "if (require('./package.json').version !== '7.3.10') throw Error('Version mismatch')"
     - name: Install dependencies and Electron
       run: |
         pnpm install --frozen-lockfile
@@ -61,15 +61,15 @@ jobs:
         }
         Get-Content tests.log -Tail 8
         $text = Get-Content tests.log -Raw
-        if ($text -notmatch 'Tests:\s+2 skipped,\s+989 passed,\s+991 total') { throw 'Unexpected test counts' }
-        if ($text -notmatch 'Test Suites:\s+89 passed,\s+89 total') { throw 'Unexpected test suite counts' }
+        if ($text -notmatch 'Tests:\s+2 skipped,\s+1000 passed,\s+1002 total') { throw 'Unexpected test counts' }
+        if ($text -notmatch 'Test Suites:\s+90 passed,\s+90 total') { throw 'Unexpected test suite counts' }
         $report = @{
           commit = $env:GITHUB_SHA
           platform = 'win32'
           sourceBase = $env:ZL_SOURCE_BASE
           typecheck = $true
           lint = @{ errors = 0; warnings = 0 }
-          unitTests = @{ passed = 989; skipped = 2; total = 991; suitesPassed = 89 }
+          unitTests = @{ passed = 1000; skipped = 2; total = 1002; suitesPassed = 90 }
         }
         $report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding utf8
     - name: Prepare the production NSIS compiler and plugins
@@ -131,12 +131,11 @@ jobs:
       run: |
         New-Item -ItemType Directory -Force release-upload | Out-Null
         Copy-Item out/*.exe release-upload/
-        foreach ($file in @('out/windows-startup-verification.json','out/windows-login-diagnostics-verification.json','windows-quality-verification.json','lint.log','typecheck.log','tests.log','installer-test.log')) {
-          Copy-Item $file release-upload/
-        }
+        foreach ($file in @('out/windows-startup-verification.json','out/windows-login-diagnostics-verification.json','windows-quality-verification.json')) { Copy-Item $file release-upload/ }
+        foreach ($name in @('lint','typecheck','tests','installer-test','startup-test','login-diagnostics-test')) { Copy-Item "$name.log" "release-upload/$name-windows.log" }
     - uses: actions/upload-artifact@v4
       with:
-        name: ZL-WA-7.3.9-ui-test25-Windows-x64
+        name: ZL-WA-7.3.10-test27-Windows-x64
         path: release-upload/*
         if-no-files-found: error
   publish:
@@ -153,66 +152,50 @@ jobs:
     - uses: actions/checkout@v4
       with:
         fetch-depth: 0
-    - name: Verify exact approved application and packaging evidence
+    - name: Verify exact tested source and local evidence
       run: |
         set -euo pipefail
-        git diff --exit-code 97241ffbdeb18b3e902c7a59f35224c229c3c5ec HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
-        git diff --name-only 97241ffbdeb18b3e902c7a59f35224c229c3c5ec HEAD > changed.txt
+        git diff --exit-code 50d109e52fcc4c1f0df4c638fab2f5bc6c7a5ebb HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
         python3 - <<'VERIFY'
-        import json,pathlib,hashlib
-        r=json.load(open('qa/neutral-ui-test25.json'))
-        assert r['sourceBase']=='97241ffbdeb18b3e902c7a59f35224c229c3c5ec'
-        assert set(pathlib.Path('changed.txt').read_text().splitlines())==set(r['packagingFiles'])
-        assert r['typecheck'] and r['lint']=={'errors':0,'warnings':0}
-        assert r['unitTests']=={'suitesPassed':89,'passed':989,'skipped':2,'total':991}
-        assert r['visualChecksPassed'] and r['sourceAuditPassed'] and r['syntheticRequiredOperationsPassed']
-        assert not r['fullGuiRegressionPassed'] and not r['realPhonePairingVerified'] and r['knownGuiFailure']
-        for p,d in r['packagingHashes'].items(): assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==d,p
-        v=json.load(open('qa/neutral-ui-visual-test25.json'));assert v['passed'] and v['sourceCommit']==r['sourceBase'] and v['nativeGuestGeometryUnchanged'] and v['screenshots']==22
-        s=json.load(open('qa/neutral-ui-source-test25.json'));assert s['noBusinessOrWebviewChanges'] and all(x['unchangedDisabledConditions'] and x['originalHandlersPreserved'] and x['originalAriaAndDataPreserved'] for x in s['report'])
-        for p in ['src/features/protocol','src/electron/ProtocolConnections.ts','src/electron/OfficialWhatsAppLogin.ts','tools/protocol-backend']: assert not pathlib.Path(p).exists(),p
+        import json,pathlib,subprocess,hashlib
+        r=json.load(open('qa/reply-open-groups-test27.json'))
+        assert r['sourceBase']=='50d109e52fcc4c1f0df4c638fab2f5bc6c7a5ebb' and r['version']=='7.3.10'
+        assert set(subprocess.check_output(['git','diff','--name-only',r['sourceBase'],'HEAD'],text=True).splitlines())==set(r['packagingFiles'])
+        for p,h in r['packagingHashes'].items():assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h,p
+        b=json.load(open('qa/reply-open-groups-proof-test27.json'));assert b['passed'] and b['noMessagesSent'] and len(b['modes'])==2
+        for m in b['modes']:
+         assert all(c['openOnly'] for c in m['calls']) and len(m['groups'])==3 and len(m['privateChats'])==3 and len(m['archived'])==1 and len(m['afterClosure'])==2
+         assert 'A:20001@g.us' not in m['initial'] and 'A:30001@g.us' not in m['initial'] and 'A:10001@g.us' not in m['afterClosure']
+        p=json.load(open('qa/native-preview-proof-test26.json'));assert p['passed'] and not p['realPhoneAccountVerified'] and len(p['cases'])==4
+        for case in p['cases']:
+         if case['version']=='fixed':assert case['settled'] and case['remoteRequests']==0 and case['cspBlocks']==0 and case['executorErrors']==0
+        c=json.load(open('qa/customer-profiles-proof-test26.json'));assert c['sixMarkersAligned'] and c['bitcoinHighlight'] and c['darkHighlight'] and c['groupEditingAndPersistence'] and c['privateProfilePreserved'] and not c['realAccountVerified']
         VERIFY
     - uses: actions/download-artifact@v4
       with:
-        name: ZL-WA-7.3.9-ui-test25-Windows-x64
+        name: ZL-WA-7.3.10-test27-Windows-x64
         path: release-assets
-    - name: Verify Windows quality and native reports and hash assets
+    - name: Validate native Windows results and hash downloads
       run: |
         python3 - <<'VERIFY'
-        import pathlib,json,hashlib,shutil,os
-        root=pathlib.Path('release-assets')
-        report=json.loads((root/'windows-startup-verification.json').read_text(encoding='utf-8-sig'))
-        assert report['commit']==os.environ['GITHUB_SHA'] and report['nativePackagedStartup'] and report['mainProcessResumeReload']
-        login=json.loads((root/'windows-login-diagnostics-verification.json').read_text(encoding='utf-8-sig'))
-        assert login['commit']==os.environ['GITHUB_SHA'] and login['platform']=='win32'
-        assert login['officialCloseCategories']==47 and login['transportCloseCategories']==22 and login['applicationCloseCategories']==25
-        assert login['passkeyEvents']==4 and login['passkeySurfaceStates']==7 and login['compiledGuestVerified'] and login['browserApisUnchanged'] and not login['realPhonePairingVerified']
-        assert login['structuredClosePayloadVerified'] and login['missingPayloadKindVerified'] and login['registrationObserverVerified'] and login['registrationStages']==12
+        import pathlib,json,hashlib,os,shutil
+        root=pathlib.Path('release-assets');commit=os.environ['GITHUB_SHA']
         quality=json.loads((root/'windows-quality-verification.json').read_text(encoding='utf-8-sig'))
-        assert quality['commit']==os.environ['GITHUB_SHA'] and quality['platform']=='win32' and quality['sourceBase']=='97241ffbdeb18b3e902c7a59f35224c229c3c5ec'
-        assert quality['typecheck'] and quality['lint']=={'errors':0,'warnings':0}
-        assert quality['unitTests']=={'passed':989,'skipped':2,'total':991,'suitesPassed':89}
-        names={'ZL-WA-win-AutoSetup-7.3.9-x64.exe','ZL-WA-win-Portable-7.3.9-x64.exe'}
-        assert {p.name for p in root.glob('*.exe')}==names
-        for n in names:
-         p=root/n;assert p.stat().st_size>1000000 and p.open('rb').read(2)==b'MZ';p.rename(root/n.replace('7.3.9-x64','7.3.9-ui-test25-x64'))
-        for source,target in [('qa/neutral-ui-test25.json', 'QA-summary.json'), ('docs/NEUTRAL-UI-TEST25.md', 'README-test25.md'), ('qa/neutral-ui-visual-test25.json', 'visual-verification.json'), ('qa/neutral-ui-source-test25.json', 'source-audit.json'), ('qa/neutral-ui-operations-test25.json', 'synthetic-operations.json'), ('qa/neutral-ui-steps-test25.json', 'step-results.json'), ('qa/neutral-ui-operations-test25.txt', 'synthetic-operations.log'), ('qa/neutral-ui-extended-test25.txt', 'extended-groups-attempt.log'), ('qa/neutral-ui-review-test25.txt', 'UI-review.txt')]:shutil.copyfile(source,root/target)
-        (root/'SHA256SUMS.txt').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in sorted(root.iterdir()) if p.is_file() and p.name!='SHA256SUMS.txt'))
+        assert quality['commit']==commit and quality['typecheck'] and quality['lint']=={'errors':0,'warnings':0}
+        assert quality['unitTests']=={'passed':1000,'skipped':2,'total':1002,'suitesPassed':90}
+        startup=json.loads((root/'windows-startup-verification.json').read_text(encoding='utf-8-sig'))
+        assert startup['commit']==commit and startup['version']=='7.3.10' and startup['nativePackagedStartup'] and startup['mainProcessResumeReload']
+        assert startup['tools']['dialogsAndThemesVerified'] and startup['tools']['uncaughtRendererErrors']==0 and len(startup['tools']['cases'])==12
+        native=json.loads((root/'windows-login-diagnostics-verification.json').read_text(encoding='utf-8-sig'))
+        assert native['commit']==commit and native['compiledGuestVerified'] and native['browserApisUnchanged'] and native['registrationStages']==12
+        expected={'ZL-WA-win-AutoSetup-7.3.10-x64.exe','ZL-WA-win-Portable-7.3.10-x64.exe'}
+        assert {p.name for p in root.glob('*.exe')}==expected
+        for name in expected:
+         p=root/name;assert p.stat().st_size>1000000 and p.open('rb').read(2)==b'MZ';p.rename(root/name.replace('7.3.10-x64','7.3.10-test27-x64'))
+        for source,target in [('qa/reply-open-groups-test27.json','QA-summary.json'),('qa/native-preview-proof-test26.json','native-preview-proof.json'),('qa/customer-profiles-proof-test26.json','customer-profiles-proof.json'),('docs/REPLY-OPEN-GROUPS-TEST27.md','README-test27.md'),('qa/reply-open-groups-proof-test27.json','reply-open-groups-proof.json')]:shutil.copyfile(source,root/target)
+        (root/'SHA256SUMS.txt').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in sorted(root.iterdir()) if p.is_file()))
         VERIFY
-    - name: Publish a separate Windows prerelease
+    - name: Publish separate Windows test27 prerelease
       run: |
         set -euo pipefail
-        cat > /tmp/notes.md <<'NOTES'
-        Windows 7.3.9 第二轮界面调整测试版 test25。
-
-        采用随主题切换的 CSS 颜色变量，深色侧栏改为 #1D1F1F 中性灰，浅色主侧栏保留用户主题色。统一群发、禁言、进群、退群、引用回复与点赞窗口的按钮、字段、分段筛选、列表、状态统计及字体字重；发送与撤回记录改为整表和隔行底色，完整进度与失败策略保留悬停说明，三点菜单保留原有操作。
-
-        沿用 test24 的新增分组/修改备注弹窗位置、尺寸与 4px 间距，以及浅色客户/代理/翻译面板底色。群发执行、间隔、重试、失败策略、保存数据与 WhatsApp 网页内部均未改。不加入新连接测试或官方登录窗口。
-
-        源码的七个步骤已通过类型检查、989 通过/2 跳过及零错误零警告 lint，并完成 22 张深浅主题截图检查。隔离模拟账号的发送回执、失败跳过、禁言后开启发言和单次点赞检查通过；不代表真实账号验证。Windows 构建须再次通过质量检查、安装升级、成品启动与恢复检查。
-
-        已知限制：额外的完整群组夹具在进群场景的“刷新账号”结果提示处超时，不能宣称全部 GUI 回归通过；原始日志与本轮验证报告随包提供。未登录真实手机账号，本次没有确认修复此前的账号关联失败。
-
-        完全退出旧软件后安装，先使用少量测试对象验证。独立未签名 Windows 64 位测试包，不更新正式版，不发布 Mac。
-        NOTES
-        gh release create test-7.3.9-neutral-ui-25 release-assets/* --target "$GITHUB_SHA" --prerelease --latest=false --title 'ZL-WA 7.3.9 Windows 第二轮界面调整 test25' --notes-file /tmp/notes.md
+        gh release create test-7.3.10-reply-open-groups-27 release-assets/* --target "$GITHUB_SHA" --prerelease --latest=false --title 'ZL-WA 7.3.10 Windows 回复开放群筛选 test27' --notes-file docs/REPLY-OPEN-GROUPS-TEST27.md
