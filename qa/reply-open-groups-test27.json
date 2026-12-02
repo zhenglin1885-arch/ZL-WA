@@ -22,6 +22,6 @@
   "packagingHashes": {
     "docs/REPLY-OPEN-GROUPS-TEST27.md": "6a49c4b27e452459816cea00cbe25e038ef927779711a875fcb277fa0cf287a9",
     "qa/reply-open-groups-proof-test27.json": "dbd0928dfa91eda9726d3f53586495658f1bcedc6c2397e3034207a4bfd5efae",
-    ".github/workflows/windows-neutral-ui-test25.yml": "9e52470b59720d360ccdbead0b2fa3673b701a8e8a89f3e2aa9db9d18adea430"
+    ".github/workflows/windows-neutral-ui-test25.yml": "3520b23759314c3215ecf30f86c3e0353a4c2f0d8d134ea9eb329a5e49d5e642"
   }
 }

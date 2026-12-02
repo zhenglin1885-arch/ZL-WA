@@ -3,6 +3,7 @@ name: Windows quoted reply open groups test27
   push:
     branches:
     - build/reply-open-groups-test27
+  workflow_dispatch: null
 permissions:
   contents: read
 jobs:
