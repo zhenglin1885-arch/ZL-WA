@@ -249,7 +249,7 @@ const BulkSend = observer(
             if (source === 'contact') await ensureBulkLibrary(service.webview);
             const fn = source === 'contact' ? listBulkContacts : listRecipients;
             const items = await service.webview.executeJavaScript(
-              `(${fn.toString()})(${source === 'contact' ? '' : !replyMode})`,
+              `(${fn.toString()})(${source === 'contact' ? '' : 'true'})`,
             );
             return items.map(r => ({
               ...r,
