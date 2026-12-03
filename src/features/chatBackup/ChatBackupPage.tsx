@@ -177,6 +177,26 @@ export default inject('stores')(
             </div>
           </div>
           <div style={row}>
+            <span>旧导出备份清理</span>
+            <div>
+              <label htmlFor="chat-backup-clean-old-exports">
+                <input
+                  id="chat-backup-clean-old-exports"
+                  type="checkbox"
+                  checked={config.cleanOldExports}
+                  onChange={e => {
+                    void update({ cleanOldExports: e.target.checked });
+                  }}
+                />{' '}
+                自动清理旧导出备份，只保留最近 7 天
+              </label>
+              <p>
+                自动备份完成后清理，最近 7
+                天包含当天。仅删除本程序生成的过期日期文件夹，并更新目录链接；保留“全部聊天记录”和其他文件。本机加密记录保存期限与备份内容不变。默认关闭。
+              </p>
+            </div>
+          </div>
+          <div style={row}>
             <span>本机保存</span>
             <div>
               <select

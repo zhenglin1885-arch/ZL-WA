@@ -4,6 +4,7 @@ export interface BackupConfig {
   time: string;
   directory: string;
   retentionDays: number;
+  cleanOldExports: boolean;
 }
 export interface BackupMessage {
   id: string;
@@ -41,6 +42,7 @@ export const defaultBackupConfig = (directory = ''): BackupConfig => ({
   time: '23:30',
   directory,
   retentionDays: 365,
+  cleanOldExports: false,
 });
 export function backupDay(time: number): string {
   const d = new Date(time);
@@ -55,7 +57,8 @@ export function validateBackupConfig(value: unknown): BackupConfig {
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time) ||
     typeof c.directory !== 'string' ||
     c.directory.length > 3000 ||
-    ![0, 7, 30, 90, 180, 365, 730].includes(c.retentionDays)
+    ![0, 7, 30, 90, 180, 365, 730].includes(c.retentionDays) ||
+    (c.cleanOldExports !== undefined && typeof c.cleanOldExports !== 'boolean')
   )
     throw new Error('聊天备份设置无效');
   return {
@@ -64,6 +67,7 @@ export function validateBackupConfig(value: unknown): BackupConfig {
     time: c.time,
     directory: c.directory,
     retentionDays: c.retentionDays,
+    cleanOldExports: c.cleanOldExports ?? false,
   };
 }
 export function validateBackupPacket(value: unknown): BackupPacket {

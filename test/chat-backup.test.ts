@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,8 @@ import ChatBackup from '../src/electron/ChatBackup';
 import StartupQueue from '../src/features/accounts/StartupQueue';
 import {
   backupDay,
+  defaultBackupConfig,
+  validateBackupConfig,
   validateBackupPacket,
 } from '../src/features/chatBackup/types';
 
@@ -544,4 +547,149 @@ test('uses the latest account nickname for all chats after restart, including un
   expect(readFileSync(join(root, '目录.html'), 'utf8')).toContain(
     'Current nickname',
   );
+});
+
+test('loads legacy settings with export cleanup disabled and rejects invalid cleanup options', () => {
+  const legacy: Partial<ReturnType<typeof defaultBackupConfig>> =
+    defaultBackupConfig(join(dir, 'exports'));
+  delete legacy.cleanOldExports;
+  mkdirSync(join(dir, 'data'));
+  writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify(legacy));
+  expect(create().config.cleanOldExports).toBe(false);
+  expect(() =>
+    validateBackupConfig({ ...legacy, cleanOldExports: 'yes' }),
+  ).toThrow();
+});
+
+test.each([
+  ['2026-11-20', '2026-11-13', '2026-11-14'],
+  ['2026-01-03', '2025-12-27', '2025-12-28'],
+])(
+  'cleans completed dated exports outside the seven-day window ending %s without pruning source records',
+  async (today, expired, boundary) => {
+    const store = create();
+    store.configure({ ...store.config, retentionDays: 0 });
+    const messageTime = new Date(`${expired}T10:00:00`).getTime();
+    store.ingest('account', packet(messageTime));
+    await store.export(expired, true, messageTime);
+    await store.export(
+      boundary,
+      true,
+      new Date(`${boundary}T23:31:00`).getTime(),
+    );
+    await store.export('all');
+    const root = join(dir, 'exports');
+    const folder = readdirSync(root).find(n => n !== '目录.html')!;
+    writeFileSync(join(root, folder, 'keep.txt'), 'unrelated file');
+    const before = store.state().stats;
+    store.configure({ ...store.config, cleanOldExports: true });
+    await store.export(today, true, new Date(`${today}T23:31:00`).getTime());
+    expect(existsSync(join(root, folder, expired))).toBe(false);
+    for (const period of [boundary, today, '全部聊天记录'])
+      expect(existsSync(join(root, folder, period, '目录.html'))).toBe(true);
+    const index = readFileSync(join(root, folder, '目录.html'), 'utf8');
+    expect(index).not.toContain(`${expired}/目录.html`);
+    expect(index).toContain(`${boundary}/目录.html`);
+    expect(readFileSync(join(root, folder, 'keep.txt'), 'utf8')).toBe(
+      'unrelated file',
+    );
+    expect(store.state().stats.messages).toBe(before.messages);
+    expect(store.state().stats.images).toBe(before.images);
+    expect(create().state().stats.messages).toBe(before.messages);
+    const snapshot = readdirSync(join(root, folder, today)).find(
+      n => n !== '目录.html',
+    )!;
+    const html = readFileSync(join(root, folder, today, snapshot), 'utf8');
+    expect(html).toContain('private-message&lt;&amp;&gt;');
+    expect(html).toContain('private-translation');
+    expect(html).toContain('data:image/png;base64,');
+  },
+);
+
+test('leaves old snapshots intact by default and does not clean during manual exports', async () => {
+  const store = create();
+  store.configure({ ...store.config, retentionDays: 0 });
+  store.ingest('account', packet(new Date(2026, 10, 1).getTime()));
+  await store.export(
+    '2026-11-01',
+    true,
+    new Date(2026, 10, 1, 23, 31).getTime(),
+  );
+  const root = join(dir, 'exports', 'Account-456789');
+  await store.export(
+    '2026-11-20',
+    true,
+    new Date(2026, 10, 20, 23, 31).getTime(),
+  );
+  expect(existsSync(join(root, '2026-11-01'))).toBe(true);
+  store.configure({ ...store.config, cleanOldExports: true });
+  await store.export('all', false, new Date(2026, 10, 20, 23, 31).getTime());
+  expect(existsSync(join(root, '2026-11-01'))).toBe(true);
+});
+
+test('does not follow date-folder links or remove unrelated, invalid, or incomplete date folders', async () => {
+  const store = create();
+  store.configure({ ...store.config, retentionDays: 0 });
+  store.ingest('account', packet(new Date(2026, 10, 1).getTime()));
+  await store.export('all');
+  const root = join(dir, 'exports', 'Account-456789');
+  const outside = join(dir, 'external');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'keep.txt'), 'external');
+  symlinkSync(
+    outside,
+    join(root, '2026-11-01'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  for (const name of ['2026-11-02', '2026-11-03', '2026-02-31'])
+    mkdirSync(join(root, name));
+  writeFileSync(join(root, '2026-11-02', '目录.html'), 'unrelated HTML');
+  writeFileSync(
+    join(root, '2026-02-31', '目录.html'),
+    '<title>聊天记录目录</title>',
+  );
+  store.configure({ ...store.config, cleanOldExports: true });
+  await store.export(
+    '2026-11-20',
+    true,
+    new Date(2026, 10, 20, 23, 31).getTime(),
+  );
+  expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('external');
+  for (const name of ['2026-11-01', '2026-11-02', '2026-11-03', '2026-02-31'])
+    expect(existsSync(join(root, name))).toBe(true);
+});
+
+test('reports cleanup failure while retaining the successfully generated new snapshot', async () => {
+  const store = create();
+  store.configure({ ...store.config, retentionDays: 0 });
+  store.ingest('account', packet(new Date(2026, 10, 1).getTime()));
+  await store.export('2026-11-01');
+  store.configure({ ...store.config, cleanOldExports: true });
+  const remove = jest
+    .spyOn(require('node:fs/promises'), 'rm')
+    .mockImplementation(async () => {
+      throw new Error('locked');
+    });
+  try {
+    await expect(
+      store.export(
+        '2026-11-20',
+        true,
+        new Date(2026, 10, 20, 23, 31).getTime(),
+      ),
+    ).resolves.toBeTruthy();
+    expect(
+      existsSync(
+        join(dir, 'exports', 'Account-456789', '2026-11-20', '目录.html'),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(join(dir, 'exports', 'Account-456789', '2026-11-01')),
+    ).toBe(true);
+    expect(store.state().stats.error).toContain(
+      '备份已完成，但旧导出备份清理失败',
+    );
+  } finally {
+    remove.mockRestore();
+  }
 });

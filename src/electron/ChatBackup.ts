@@ -14,7 +14,9 @@ import {
   mkdirSync,
   unlinkSync,
   statSync,
+  lstatSync,
 } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   backupDay,
@@ -357,6 +359,46 @@ export default class ChatBackup {
     }
   }
 
+  private async cleanExportFolder(
+    target: string,
+    folder: string,
+    currentPeriod: string,
+    now: number,
+  ) {
+    const account = join(target, folder);
+    if (
+      !lstatSync(account).isDirectory() ||
+      lstatSync(account).isSymbolicLink()
+    )
+      return;
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - 6); // Seven local calendar days, including today.
+    const oldest = backupDay(cutoff.getTime());
+    for (const entry of readdirSync(account, { withFileTypes: true })) {
+      if (
+        !entry.isDirectory() ||
+        entry.isSymbolicLink() ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(entry.name) ||
+        entry.name >= oldest ||
+        entry.name === currentPeriod ||
+        backupDay(new Date(`${entry.name}T12:00:00`).getTime()) !== entry.name
+      )
+        continue;
+      const directory = join(account, entry.name);
+      const index = join(directory, '目录.html');
+      // Delete complete program-generated snapshots only; do not follow links
+      // or remove unrelated, unfinished, or manually created date directories.
+      if (
+        !existsSync(index) ||
+        !lstatSync(index).isFile() ||
+        lstatSync(index).isSymbolicLink() ||
+        !readFileSync(index, 'utf8').includes('<title>聊天记录目录</title>')
+      )
+        continue;
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
   private revision(day: string) {
     return `account-html-cumulative-v3:${digest(
       JSON.stringify(
@@ -429,6 +471,7 @@ export default class ChatBackup {
       throw new Error('无效导出日期');
     const revision = this.revision(selection);
     const target = this.config.directory;
+    const cleanupErrors: string[] = [];
     const period = selection === 'all' ? '全部聊天记录' : selection;
     const label =
       selection === 'all' ? period : `截至 ${selection} 的全部聊天记录`;
@@ -521,6 +564,14 @@ export default class ChatBackup {
           `<header><a href="../目录.html">← 账号目录</a><h1>${escape(account.name)}</h1><p>${escape(label)} · ${account.links.length} 个对话</p><small>文字、译文和图片均嵌入 HTML，可离线查看。</small></header><ul>${account.links.join('')}</ul>`,
         ),
       );
+      if (automatic && this.config.cleanOldExports) {
+        try {
+          await this.cleanExportFolder(target, folder, period, now);
+        } catch (error) {
+          // A valid new backup remains successful even if old files are locked.
+          cleanupErrors.push(String(error));
+        }
+      }
       const periods = readdirSync(join(target, folder), { withFileTypes: true })
         .filter(
           entry =>
@@ -552,7 +603,10 @@ export default class ChatBackup {
         `<header><h1>聊天记录目录</h1><p>按账号查看聊天记录</p><small>导出时间：${escape(new Date(now).toLocaleString('zh-CN'))}</small></header><ul>${folders.map(entry => `<li><a href="${encodeURIComponent(entry.name)}/目录.html">${escape(accounts.get(entry.name)?.name || entry.name)}</a></li>`).join('')}</ul>`,
       ),
     );
-    this.error = '';
+    this.error =
+      cleanupErrors.length > 0
+        ? `备份已完成，但旧导出备份清理失败：${cleanupErrors.join('；')}`
+        : '';
     this.lastExport = new Date(now).toISOString();
     if (automatic) this.exported[selection] = revision;
     this.saveIndex();
