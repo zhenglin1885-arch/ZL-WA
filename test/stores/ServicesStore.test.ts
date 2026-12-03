@@ -25,6 +25,10 @@ jest.mock('../../src/environment-remote', () => ({
   userDataRecipesPath: (...segments: string[]) => segments.join('/'),
 }));
 
+jest.mock('../../src/helpers/service-helpers', () => ({
+  cleanupDeletedServicePartition: jest.fn(() => new Promise(() => {})),
+}));
+
 jest.mock('../../src/features/workspaces', () => ({
   workspaceStore: {
     filterServicesByActiveWorkspace: mockFilterServicesByActiveWorkspace,
@@ -245,6 +249,83 @@ describe('ServicesStore', () => {
     finishPatch();
     await creation;
     expect(completed).toBe(true);
+  });
+
+  it('finishes deleting and stops polling even if storage cleanup never resolves', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = { id: 'deleted', timer: setTimeout(jest.fn(), 2000) };
+      const store = Object.create(
+        ServicesStore.prototype,
+      ) as ServicesStoreClass;
+      const rows = [service, { id: 'keep' }];
+      Object.assign(store, {
+        one: () => service,
+        deleteServiceRequest: {
+          execute: () => ({
+            promise: Promise.resolve(),
+            result: { status: 'ok' },
+          }),
+        },
+        allServicesRequest: {
+          patch: async (change: (items: any[]) => void) => change(rows),
+        },
+      });
+      await store._deleteService({ serviceId: 'deleted', redirect: null });
+      expect(rows).toEqual([{ id: 'keep' }]);
+      expect(service.timer).toBeNull();
+      jest.runOnlyPendingTimers();
+      expect(
+        jest.requireMock('../../src/helpers/service-helpers')
+          .cleanupDeletedServicePartition,
+      ).toHaveBeenCalledWith('deleted', expect.any(Function));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not clear databases while the deleted webview is still attached', async () => {
+    jest.useFakeTimers();
+    const cleanup = jest.requireMock(
+      '../../src/helpers/service-helpers',
+    ).cleanupDeletedServicePartition;
+    const { ipcRenderer } = jest.requireMock('electron');
+    let background: Promise<void> | undefined;
+    cleanup.mockImplementationOnce(
+      (_id: string, clear: () => Promise<void>) => {
+        background = clear().catch(() => {});
+        return background;
+      },
+    );
+    try {
+      const service = { id: 'deleted', timer: null, webview: {} };
+      const store = Object.create(
+        ServicesStore.prototype,
+      ) as ServicesStoreClass;
+      Object.assign(store, {
+        one: () => service,
+        deleteServiceRequest: {
+          execute: () => ({
+            promise: Promise.resolve(),
+            result: { status: 'ok' },
+          }),
+        },
+        allServicesRequest: { patch: async () => {} },
+      });
+      await store._deleteService({ serviceId: 'deleted', redirect: null });
+      jest.runOnlyPendingTimers();
+      await background;
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith(
+        'account-tools-remove',
+        'deleted',
+      );
+      expect(ipcRenderer.invoke).not.toHaveBeenCalledWith(
+        'clear-storage-data',
+        expect.anything(),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('retains account cards when deleting from the backend fails', async () => {

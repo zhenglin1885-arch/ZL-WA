@@ -5,6 +5,7 @@ jest.mock('fs-extra', () => ({
   readJsonSync: jest.fn(),
   readdirSync: jest.fn(),
   removeSync: jest.fn(),
+  remove: jest.fn(),
   writeJsonSync: jest.fn(),
 }));
 
@@ -22,6 +23,7 @@ jest.mock('../../src/preload-safe-debug', () => mockPreloadSafeDebug);
 const fsExtra = jest.requireMock('fs-extra') as typeof import('fs-extra');
 const {
   cleanupPendingServicePartitionDirectories,
+  cleanupDeletedServicePartition,
   getServicePartitionsDirectory,
   removeServicePartitionDirectory,
 } = jest.requireActual(
@@ -37,11 +39,67 @@ const pendingRemovalsFile = 'pending-service-partition-removals.json';
 
 describe('service_helpers', () => {
   beforeEach(() => {
+    jest.mocked(fsExtra.remove).mockReset();
     mockedPathExistsSync.mockReset();
     mockedReadJsonSync.mockReset();
     mockedRemoveSync.mockReset();
     mockedWriteJsonSync.mockReset();
     mockedPathExistsSync.mockReturnValue(false);
+  });
+
+  it('does not remove files before Chromium storage cleanup finishes', async () => {
+    let finish!: () => void;
+    const clear = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const cleanup = cleanupDeletedServicePartition('deleted', () => clear);
+    expect(mockedWriteJsonSync).toHaveBeenCalledWith(pendingRemovalsFile, [
+      'service-deleted',
+    ]);
+    expect(fsExtra.remove).not.toHaveBeenCalled();
+    finish();
+    await cleanup;
+    expect(fsExtra.remove).toHaveBeenCalledWith(
+      'browser/Partitions/service-deleted',
+    );
+    expect(mockedRemoveSync).not.toHaveBeenCalledWith(
+      'browser/Partitions/service-deleted',
+    );
+  });
+
+  it('preserves other accounts queued for cleanup after a successful deletion', async () => {
+    mockedPathExistsSync.mockReturnValue(true);
+    mockedReadJsonSync.mockReturnValue(['service-deleted', 'service-other']);
+    await cleanupDeletedServicePartition('deleted', async () => {});
+    expect(mockedWriteJsonSync).toHaveBeenLastCalledWith(pendingRemovalsFile, [
+      'service-other',
+    ]);
+    expect(fsExtra.remove).toHaveBeenCalledTimes(1);
+    expect(fsExtra.remove).toHaveBeenCalledWith(
+      'browser/Partitions/service-deleted',
+    );
+  });
+
+  it('keeps the restart retry marker when Chromium cleanup fails', async () => {
+    await cleanupDeletedServicePartition('deleted', async () => {
+      throw new Error('closing');
+    });
+    expect(fsExtra.remove).not.toHaveBeenCalled();
+    expect(mockedWriteJsonSync).toHaveBeenCalledWith(pendingRemovalsFile, [
+      'service-deleted',
+    ]);
+    expect(mockedRemoveSync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the restart retry marker when files are locked', async () => {
+    jest.mocked(fsExtra.remove).mockImplementationOnce(async () => {
+      throw new Error('locked');
+    });
+    await cleanupDeletedServicePartition('deleted', async () => {});
+    expect(mockedRemoveSync).not.toHaveBeenCalled();
+    expect(mockedWriteJsonSync).toHaveBeenCalledWith(pendingRemovalsFile, [
+      'service-deleted',
+    ]);
   });
 
   it('builds paths inside the Partitions directory', () => {

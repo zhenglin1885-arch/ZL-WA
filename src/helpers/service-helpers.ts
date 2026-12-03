@@ -3,6 +3,7 @@ import {
   readJsonSync,
   readdirSync,
   removeSync,
+  remove,
   writeJsonSync,
 } from 'fs-extra';
 import { sessionDataPath, userDataPath } from '../environment-remote';
@@ -67,7 +68,7 @@ const writePendingPartitionRemovals = (pendingRemovals: string[]): void => {
   }
 };
 
-const deferPartitionRemoval = (partition: string): void => {
+export const deferPartitionRemoval = (partition: string): void => {
   writePendingPartitionRemovals([...readPendingPartitionRemovals(), partition]);
 };
 
@@ -136,6 +137,26 @@ export const removeServicePartitionDirectory = (
     }
 
     debug(`Unable to remove service partition "${servicePartition}"`, error);
+  }
+};
+
+// Keep the durable retry marker until both Chromium and filesystem cleanup finish.
+// This runs after the account is removed from the UI; a stuck Chromium promise
+// must never keep the delete confirmation disabled indefinitely.
+export const cleanupDeletedServicePartition = async (
+  id: string,
+  clearStorage: () => Promise<unknown>,
+): Promise<void> => {
+  const partition = `service-${id}`;
+  deferPartitionRemoval(partition);
+  try {
+    await clearStorage();
+    await remove(getServicePartitionsDirectory(partition));
+    writePendingPartitionRemovals(
+      readPendingPartitionRemovals().filter(value => value !== partition),
+    );
+  } catch (error) {
+    debug(`Deferred deleted service cleanup "${partition}"`, error);
   }
 };
 

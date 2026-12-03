@@ -27,6 +27,7 @@ import {
   getRecipeDirectory,
 } from '../helpers/recipe-helpers';
 import matchRoute from '../helpers/routing-helpers';
+import { cleanupDeletedServicePartition } from '../helpers/service-helpers';
 import { isInTimeframe } from '../helpers/schedule-helpers';
 import { SPELLCHECKER_LOCALES } from '../i18n/languages';
 import { cleanseJSObject } from '../jsUtils';
@@ -632,11 +633,29 @@ export default class ServicesStore extends TypedStore {
       this.stores.router.push(redirect);
     }
 
+    const service = this.one(serviceId);
+    if (service?.timer) {
+      clearTimeout(service.timer);
+      service.timer = null;
+    }
+
     await this.allServicesRequest.patch((result: Service[]) => {
       remove(result, (c: Service) => c.id === serviceId);
     });
 
-    await ipcRenderer.invoke('account-tools-remove', serviceId);
+    // Let React unmount the removed webview before storage cleanup starts.
+    // Cleanup is durable and asynchronous, so neither a closing IndexedDB nor
+    // a large/locked partition can hold the delete dialog open.
+    setTimeout(() => {
+      void cleanupDeletedServicePartition(serviceId, async () => {
+        await ipcRenderer.invoke('account-tools-remove', serviceId);
+        if (service?.webview)
+          throw new Error(
+            'Deleted service view still attached; cleanup deferred to restart',
+          );
+        await ipcRenderer.invoke('clear-storage-data', { serviceId });
+      });
+    }, 0);
     this.actionStatus = request.result.status;
   }
 

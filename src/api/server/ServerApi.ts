@@ -1,7 +1,6 @@
 /* eslint-disable import/no-import-module-exports */
 /* eslint-disable global-require */
 import { join } from 'node:path';
-import { ipcRenderer } from 'electron';
 import {
   copySync,
   ensureDirSync,
@@ -44,7 +43,7 @@ import {
   loadRecipeConfig,
 } from '../../helpers/recipe-helpers';
 
-import { removeServicePartitionDirectory } from '../../helpers/service-helpers';
+import { deferPartitionRemoval } from '../../helpers/service-helpers';
 
 const debug = require('../../preload-safe-debug')('Ferdium:ServerApi');
 
@@ -339,17 +338,9 @@ export default class ServerApi {
     }
     const data = await request.json();
 
-    // Chromium keeps persistent service sessions alive independently of the
-    // webview. Clear browser storage first so a locked partition cannot retain
-    // a corrupt IndexedDB database (for example WhatsApp's login database)
-    // while filesystem cleanup is deferred until the next app start.
-    try {
-      await ipcRenderer.invoke('clear-storage-data', { serviceId: id });
-    } catch (error) {
-      debug('Unable to clear service storage before partition removal', error);
-    }
-
-    removeServicePartitionDirectory(id, true);
+    // Persist the cleanup intent before reporting success. The store removes
+    // the live webview before clearing Chromium's database connections.
+    deferPartitionRemoval(`service-${id}`);
 
     debug('ServerApi::deleteService resolves', data);
     return data;
