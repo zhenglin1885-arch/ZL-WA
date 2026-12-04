@@ -6,6 +6,7 @@ import type { GroupTarget } from '../groups/types';
 import ReactionQueue from './ReactionQueue';
 import { reactionGuest } from './guest';
 import { prepareReactionImage } from './image';
+import { prepareReactionVideo } from './video';
 import { encodeReactionState, decodeReactionState } from './types';
 import type {
   ReactionMatch,
@@ -62,7 +63,7 @@ export class ReactionRuntime {
     await ensureBulkLibrary(view);
     if (view !== this.viewFor(target)) throw new Error('账号窗口已变化');
     return view.executeJavaScript(
-      `(${reactionGuest.toString()})(${JSON.stringify({ ownerId: target.ownerId, groupId: target.target, rules, verifyOnly, ...(task ? { messageId: task.messageId, expectedText: task.text, expectedImageHash: task.imageHash, emoji: task.emoji, token: task.id } : {}) })}, ${prepareReactionImage.toString()})`,
+      `(${reactionGuest.toString()})(${JSON.stringify({ ownerId: target.ownerId, groupId: target.target, rules, verifyOnly, ...(task ? { messageId: task.messageId, expectedText: task.text, expectedImageHash: task.imageHash, emoji: task.emoji, token: task.id } : {}) })}, ${prepareReactionImage.toString()}, ${prepareReactionVideo.toString()})`,
     );
   }
 
@@ -117,7 +118,7 @@ export class ReactionRuntime {
       // eslint-disable-next-line sonar/no-dead-store -- Catch must distinguish a dispatched request from a preflight failure.
       dispatched = true;
       const pending = view.executeJavaScript(
-        `(${reactionGuest.toString()})(${JSON.stringify({ ownerId: task.ownerId, groupId: task.target, rules, messageId: task.messageId, expectedText: task.text, expectedImageHash: task.imageHash, emoji: task.emoji, token: task.id })}, ${prepareReactionImage.toString()})`,
+        `(${reactionGuest.toString()})(${JSON.stringify({ ownerId: task.ownerId, groupId: task.target, rules, messageId: task.messageId, expectedText: task.text, expectedImageHash: task.imageHash, emoji: task.emoji, token: task.id })}, ${prepareReactionImage.toString()}, ${prepareReactionVideo.toString()})`,
       );
       this.pendingMutation = pending;
       const clear = () => {

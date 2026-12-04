@@ -653,6 +653,107 @@ describe('reaction guest matching and dispatch', () => {
       jest.useRealTimers();
     }
   });
+  const videoReference = () => ({
+    name: 'reference.webm',
+    width: 100,
+    height: 100,
+    pixels: Array.from({ length: 3072 }, () => 128),
+    preview: 'data:image/jpeg;base64,YQ==',
+    duration: 3,
+    frames: Array.from({ length: 3 }, () =>
+      Array.from({ length: 3072 }, () => 128),
+    ),
+  });
+  it('finds the latest matching video and excludes images and GIFs without sending reactions', async () => {
+    const picture = videoReference();
+    const latest = {
+      ...message('video-latest', 'different caption', 4),
+      type: 'video',
+      filehash: 'video-hash',
+    };
+    wpp.chat.getMessages.mockResolvedValue([
+      { ...message('image', '', 7), type: 'image' },
+      { ...message('gif', '', 6), type: 'video', isGif: true },
+      { ...message('different', '', 5), type: 'video' },
+      latest,
+      { ...message('old', '', 3), type: 'video' },
+    ]);
+    wpp.chat.downloadMedia = jest.fn(async id => ({ id }));
+    const reader = jest.fn(async blob => ({
+      ...picture,
+      matches: blob.id === latest.id,
+    }));
+    expect(
+      await reactionGuest(
+        {
+          ownerId,
+          groupId,
+          rules: { ...rules(), text: '', content: 'video', picture },
+        },
+        undefined,
+        reader as any,
+      ),
+    ).toMatchObject({
+      messageId: latest.id,
+      imageHash: 'video-hash',
+      imagePreview: picture.preview,
+    });
+    expect(wpp.chat.getMessages).toHaveBeenCalledWith(
+      groupId,
+      expect.objectContaining({ media: 'video' }),
+    );
+    expect(reader).toHaveBeenCalledTimes(2);
+    expect(wpp.chat.sendReactionToMessage).not.toHaveBeenCalled();
+  });
+  it('rechecks the matched video hash and rejects changed videos before sending', async () => {
+    const picture = videoReference();
+    wpp.chat.getMessageById.mockResolvedValue({
+      ...message('A', 'new caption'),
+      type: 'video',
+      filehash: 'video-hash',
+    });
+    expect(
+      await send({
+        rules: { ...rules(), text: '', content: 'video', picture },
+        expectedImageHash: 'video-hash',
+      }),
+    ).toMatchObject({ status: 'success' });
+    expect(
+      await send({
+        rules: { ...rules(), text: '', content: 'video', picture },
+        expectedImageHash: 'changed',
+        token: 'changed-video',
+      }),
+    ).toMatchObject({ status: 'failed' });
+    expect(wpp.chat.sendReactionToMessage).toHaveBeenCalledTimes(1);
+  });
+  it('does not choose an older video when a newer video cannot be decoded', async () => {
+    wpp.chat.getMessages.mockResolvedValue([
+      { ...message('new', '', 2), type: 'video' },
+      { ...message('old', '', 1), type: 'video' },
+    ]);
+    wpp.chat.downloadMedia = jest.fn(async () => {
+      throw new Error('unavailable');
+    });
+    expect(
+      await reactionGuest(
+        {
+          ownerId,
+          groupId,
+          rules: {
+            ...rules(),
+            text: '',
+            content: 'video',
+            picture: videoReference(),
+          },
+        },
+        undefined,
+        jest.fn() as any,
+      ),
+    ).toMatchObject({ error: expect.stringContaining('未选择更早视频') });
+    expect(wpp.chat.downloadMedia).toHaveBeenCalledTimes(1);
+    expect(wpp.chat.sendReactionToMessage).not.toHaveBeenCalled();
+  });
   it('finds the newest visually matched image without relying on captions', async () => {
     const picture = {
       name: 'reference.png',

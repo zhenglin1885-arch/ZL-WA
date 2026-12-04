@@ -13,6 +13,7 @@ import { normalizeAccountConfig } from '../accounts/state';
 import type { GroupChoice } from '../groups/types';
 import { getGroupRuntime, getReactionRuntime } from './runtime';
 import { prepareReactionImage } from './image';
+import { prepareReactionVideo } from './video';
 import {
   defaultReactionPreferences,
   reactionEmojis,
@@ -88,7 +89,10 @@ export default observer(function ReactionTools({
   const active = Boolean(queue.active);
   const locked = active || busy || pictureLoading || !ready;
   const imageMode = rules.content === 'image';
-  const hasMatchInput = imageMode
+  const videoMode = rules.content === 'video';
+  const mediaMode = imageMode || videoMode;
+  const mediaName = videoMode ? '视频' : '图片';
+  const hasMatchInput = mediaMode
     ? Boolean(rules.picture)
     : Boolean(rules.text.trim());
   useEffect(() => {
@@ -240,9 +244,20 @@ export default observer(function ReactionTools({
     setPictureLoading(true);
     setNotice('');
     try {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
-        throw new Error('请选择 JPG、PNG 或 WebP 图片');
-      const image = await prepareReactionImage(file);
+      if (
+        videoMode
+          ? !file.type.startsWith('video/') &&
+            !/\.(mp4|webm|mov)$/i.test(file.name)
+          : !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+      )
+        throw new Error(
+          videoMode
+            ? '请选择 MP4、WebM 或 MOV 视频'
+            : '请选择 JPG、PNG 或 WebP 图片',
+        );
+      const image = videoMode
+        ? await prepareReactionVideo(file)
+        : await prepareReactionImage(file);
       if (!mounted.current) return;
       changeRules({
         picture: {
@@ -251,6 +266,9 @@ export default observer(function ReactionTools({
           height: image.height,
           pixels: image.pixels,
           preview: image.preview,
+          ...(videoMode
+            ? { duration: image.duration, frames: image.frames }
+            : {}),
         },
       });
     } catch (error) {
@@ -515,7 +533,7 @@ export default observer(function ReactionTools({
             >
               <Button
                 title={locked ? '正在执行，请稍候' : undefined}
-                aria-pressed={!imageMode}
+                aria-pressed={!mediaMode}
                 disabled={locked}
                 onClick={() => changeRules({ content: 'text' })}
               >
@@ -525,18 +543,39 @@ export default observer(function ReactionTools({
                 title={locked ? '正在执行，请稍候' : undefined}
                 aria-pressed={imageMode}
                 disabled={locked}
-                onClick={() => changeRules({ content: 'image' })}
+                onClick={() =>
+                  changeRules({
+                    content: 'image',
+                    ...(rules.picture?.frames ? { picture: undefined } : {}),
+                  })
+                }
               >
                 匹配图片
               </Button>
+              <Button
+                aria-pressed={videoMode}
+                disabled={locked}
+                onClick={() =>
+                  changeRules({
+                    content: 'video',
+                    ...(rules.picture?.frames ? {} : { picture: undefined }),
+                  })
+                }
+              >
+                匹配视频
+              </Button>
             </div>
-            {imageMode ? (
+            {mediaMode ? (
               <div className="reaction-reference-image">
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={
+                    videoMode
+                      ? 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov'
+                      : 'image/jpeg,image/png,image/webp'
+                  }
                   ref={pictureInput}
-                  aria-label="上传点赞匹配图片"
+                  aria-label={`上传点赞匹配${mediaName}`}
                   style={{ display: 'none' }}
                   disabled={locked}
                   onChange={e => {
@@ -551,11 +590,16 @@ export default observer(function ReactionTools({
                   disabled={locked}
                   onClick={() => pictureInput.current?.click()}
                 >
-                  {pictureLoading ? '读取图片中…' : '选择匹配图片'}
+                  {pictureLoading
+                    ? `读取${mediaName}中…`
+                    : `选择匹配${mediaName}`}
                 </Button>
                 {rules.picture && (
                   <>
-                    <img src={rules.picture.preview} alt="上传的匹配图片预览" />
+                    <img
+                      src={rules.picture.preview}
+                      alt={`上传的匹配${mediaName}预览`}
+                    />
                     <small>{rules.picture.name}</small>
                     <Button
                       title={locked ? '正在执行，请稍候' : undefined}
@@ -563,12 +607,14 @@ export default observer(function ReactionTools({
                       disabled={locked}
                       onClick={() => changeRules({ picture: undefined })}
                     >
-                      移除图片
+                      移除{mediaName}
                     </Button>
                   </>
                 )}
                 <p>
-                  按画面匹配，兼容常见压缩和缩放；先检查下方的匹配图片预览。
+                  {videoMode
+                    ? '选择不超过50MB的视频，按时长及前、中、后三处画面匹配；预览显示第一处画面。不上传参考视频，不匹配 GIF。'
+                    : '按画面匹配，兼容常见压缩和缩放；先检查下方的匹配图片预览。'}
                 </p>
               </div>
             ) : (
@@ -833,7 +879,14 @@ export default observer(function ReactionTools({
                   </small>
                   <p>{m.error || m.text}</p>
                   {m.imagePreview && (
-                    <img src={m.imagePreview} alt="查找到的匹配图片预览" />
+                    <img
+                      src={m.imagePreview}
+                      alt={
+                        videoMode
+                          ? '查找到的匹配视频画面预览'
+                          : '查找到的匹配图片预览'
+                      }
+                    />
                   )}
                 </article>
               ))}

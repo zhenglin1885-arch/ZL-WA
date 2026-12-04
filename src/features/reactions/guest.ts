@@ -1,6 +1,7 @@
 /* eslint-disable no-await-in-loop, unicorn/consistent-function-scoping -- Self-contained serialized guest, paginated newest-first reads and a single reaction mutation. */
 import type { ReactionPreferences, ReactionResult } from './types';
 import type { prepareReactionImage } from './image';
+import type { prepareReactionVideo } from './video';
 
 export async function reactionGuest(
   request: {
@@ -15,6 +16,7 @@ export async function reactionGuest(
     expectedImageHash?: string;
   },
   imageReader?: typeof prepareReactionImage,
+  videoReader?: typeof prepareReactionVideo,
 ): Promise<
   | {
       messageId?: string;
@@ -103,11 +105,15 @@ export async function reactionGuest(
   const remote = (m: any) =>
     idOf(m?.id?.remote) || /^(?:true|false)_([^_]+)_/.exec(idOf(m?.id))?.[1];
   const imageMode = request.rules.content === 'image';
+  const videoMode = request.rules.content === 'video';
+  const mediaMode = imageMode || videoMode;
+  const mediaName = videoMode ? '视频' : '图片';
   const images = new Map<
     string,
     Awaited<ReturnType<typeof prepareReactionImage>>
   >();
   let imageError = '';
+  const videoDeadline = Date.now() + 20_000;
   const imageHash = (m: any): string => {
     const value = m.filehash || m.fileSha256 || m.mediaData?.filehash;
     if (typeof value === 'string') return value.slice(0, 500);
@@ -135,19 +141,39 @@ export async function reactionGuest(
     remote(m) === request.groupId;
   const eligible = async (m: any) => {
     if (!eligibleBase(m)) return false;
-    if (!imageMode) return matches(rawText(m));
-    if (m.type !== 'image') return false;
+    if (!mediaMode) return matches(rawText(m));
+    if (
+      m.type !== (videoMode ? 'video' : 'image') ||
+      (videoMode && (m.isGif || m.isGifV4))
+    )
+      return false;
     if (request.expectedImageHash)
       return imageHash(m) === request.expectedImageHash;
-    if (!imageReader || !request.rules.picture || !wpp.chat.downloadMedia) {
-      imageError = '图片读取接口未就绪或尚未上传参考图';
+    const reader = videoMode ? videoReader : imageReader;
+    if (!reader || !request.rules.picture || !wpp.chat.downloadMedia) {
+      imageError = `${mediaName}读取接口未就绪或尚未上传参考文件`;
       return false;
     }
     try {
-      const picture = await imageReader(
-        await wpp.chat.downloadMedia(idOf(m.id)),
-        request.rules.picture,
-      );
+      const decode = async () =>
+        reader(await wpp.chat.downloadMedia(idOf(m.id)), request.rules.picture);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let picture: Awaited<ReturnType<typeof prepareReactionImage>>;
+      try {
+        picture = videoMode
+          ? await Promise.race([
+              decode(),
+              new Promise<never>((_resolve, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error('视频读取超时，请稍后重新查找')),
+                  Math.max(1, videoDeadline - Date.now()),
+                );
+              }),
+            ])
+          : await decode();
+      } finally {
+        clearTimeout(timer);
+      }
       if (!own()) throw new Error('登录身份已变化');
       if (picture.matches) images.set(idOf(m.id), picture);
       return picture.matches;
@@ -160,7 +186,7 @@ export async function reactionGuest(
     const n = Number(m.t || m.timestamp || 0);
     return Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : 0;
   };
-  if (!request.messageId && !imageMode) {
+  if (!request.messageId && !mediaMode) {
     const diagnostic = {
       revision: 1,
       phase: 'lookup',
@@ -381,7 +407,7 @@ export async function reactionGuest(
       const source = await wpp.chat.getMessages(request.groupId, {
         count: 200,
         direction: 'before',
-        ...(imageMode ? { media: 'image' } : {}),
+        ...(mediaMode ? { media: videoMode ? 'video' : 'image' } : {}),
         ...(before ? { id: before } : {}),
       });
       if (!Array.isArray(source)) throw new Error('消息读取结果异常');
@@ -390,7 +416,7 @@ export async function reactionGuest(
         .sort((a, b) => timeOf(b) - timeOf(a));
       if (rows.length === 0)
         return {
-          error: `未找到匹配${imageMode ? '图片' : '消息'}（已查找 ${seen.size} 条可用历史消息）${imageError ? `；图片读取信息：${imageError}` : ''}`,
+          error: `未找到匹配${mediaMode ? mediaName : '消息'}（已查找 ${seen.size} 条可用历史消息）${imageError ? `；${mediaName}读取信息：${imageError}` : ''}`,
         };
       for (const m of rows) {
         seen.add(idOf(m.id));
@@ -399,16 +425,16 @@ export async function reactionGuest(
             messageId: idOf(m.id),
             text: rawText(m).slice(0, 20_000),
             timestamp: timeOf(m),
-            ...(imageMode
+            ...(mediaMode
               ? {
                   imageHash: imageHash(m),
                   imagePreview: images.get(idOf(m.id))?.preview,
                 }
               : {}),
           };
-        if (imageMode && imageError)
+        if (mediaMode && imageError)
           return {
-            error: `较新的图片无法读取，无法确认最新匹配项，未选择更早图片；${imageError}`,
+            error: `较新的${mediaName}无法读取，无法确认最新匹配项，未选择更早${mediaName}；${imageError}`,
           };
       }
       before = idOf(rows.at(-1).id);
@@ -513,7 +539,7 @@ export async function reactionGuest(
     if (
       idOf(message?.id) !== request.messageId ||
       !(await eligible(message)) ||
-      (!imageMode && rawText(message).slice(0, 20_000) !== request.expectedText)
+      (!mediaMode && rawText(message).slice(0, 20_000) !== request.expectedText)
     )
       throw new Error(
         `目标消息已删除、编辑或不再匹配，请重新查找${imageError ? `；${imageError}` : ''}`,

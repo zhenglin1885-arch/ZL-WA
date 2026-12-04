@@ -92,7 +92,9 @@ export default class ReactionQueue {
       await this.load();
       const rules = validateReactionPreferences(input);
       if (
-        (rules.content === 'image' ? !rules.picture : !rules.text.trim()) ||
+        (rules.content === 'image' || rules.content === 'video'
+          ? !rules.picture
+          : !rules.text.trim()) ||
         matches.length === 0 ||
         matches.length > 1000
       )

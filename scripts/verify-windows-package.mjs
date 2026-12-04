@@ -9,6 +9,8 @@ import { dirname, join, resolve } from 'node:path';
 import { verifyPackagedTools } from './verify-packaged-tools.mjs';
 import verifyMessageTranslation from './verify-message-translation-native.cjs';
 import verifyTranslationCache from './verify-translation-cache-native.cjs';
+import verifyMessageMenuTranslation from './verify-message-menu-translation-native.cjs';
+import verifyReactionVideo from './verify-reaction-video-native.cjs';
 
 assert.equal(process.platform, 'win32');
 assert.equal(process.arch, 'x64');
@@ -177,6 +179,53 @@ try {
     manualRefreshPreserved: true,
     automaticCacheMissPreserved: true,
   });
+  const messageMenuTranslation = await evaluate(
+    `require('@electron/remote').require('node:vm').runInThisContext(${JSON.stringify(
+      `(${verifyMessageMenuTranslation.toString()})(${JSON.stringify(appPath)},${JSON.stringify({ html: verifyMessageMenuTranslation.html, check: verifyMessageMenuTranslation.check.toString() })})`,
+    )})`,
+  );
+  assert.deepEqual(messageMenuTranslation, {
+    menuOptionsExcluded: true,
+    nativeMenuAndPreviewUnchanged: true,
+    existingContainerMoves: 0,
+    nativeMenuMutations: 0,
+    currentTranslationImmediate: true,
+    captionReplacementPreserved: true,
+    otherMessageTranslationImmediate: true,
+    arrowAndRightClickWithoutDelay: true,
+    portalTranslationImmediate: true,
+    nativeActionsReceived: 9,
+    hiddenMenuUntouched: true,
+    disableReceptionPreserved: true,
+    originalMessageUnchanged: true,
+  });
+  const videoClips = Object.fromEntries(
+    ['reference', 'resized', 'different', 'mp4'].map(name => [
+      name,
+      readFileSync(
+        new URL(
+          `../test/fixtures/reaction-video-${name === 'mp4' ? 'reference.mp4' : `${name}.webm`}`,
+          import.meta.url,
+        ),
+      ).toString('base64'),
+    ]),
+  );
+  const reactionVideo = await evaluate(
+    `require('@electron/remote').require('node:vm').runInThisContext(${JSON.stringify(
+      `(${verifyReactionVideo.toString()})(${JSON.stringify(appPath)},${JSON.stringify(videoClips)})`,
+    )})`,
+  );
+  assert.deepEqual(reactionVideo, {
+    threeFrames: true,
+    sameVideoMatched: true,
+    resizedVideoMatched: true,
+    mp4VideoMatched: true,
+    sameCoverDifferentMiddleRejected: true,
+    durationMismatchRejected: true,
+    invalidVideoRejected: true,
+    previewIsJpeg: true,
+    noRealMessagesSent: true,
+  });
   await evaluate(
     `window.__zlPackagedBeforeReload=true;require('electron').ipcRenderer.send('zl-window-reload-requested','system-resume');true`,
   );
@@ -194,6 +243,8 @@ try {
     explicitNetworkReviewRequired: true,
     normalMessageTranslationVerified: true,
     translationCachePresentationVerified: true,
+    messageMenuTranslation,
+    reactionVideo,
     asarSha256: createHash('sha256').update(readFileSync(asar)).digest('hex'),
     initial,
     afterResumeReload,

@@ -25,9 +25,11 @@ export interface ReactionPicture {
   height: number;
   pixels: number[];
   preview: string;
+  duration?: number;
+  frames?: number[][];
 }
 export interface ReactionPreferences {
-  content?: 'text' | 'image';
+  content?: 'text' | 'image' | 'video';
   picture?: ReactionPicture;
   text: string;
   match: 'exact' | 'contains' | 'normalized';
@@ -226,7 +228,8 @@ export function validateReactionPreferences(
     !p ||
     typeof p.text !== 'string' ||
     p.text.length > 20_000 ||
-    (p.content !== undefined && !['text', 'image'].includes(p.content)) ||
+    (p.content !== undefined &&
+      !['text', 'image', 'video'].includes(p.content)) ||
     !['exact', 'contains', 'normalized'].includes(p.match) ||
     !Array.isArray(p.emojis) ||
     p.emojis.length === 0 ||
@@ -246,6 +249,26 @@ export function validateReactionPreferences(
     throw new Error('点赞文字、表情或执行时间设置无效');
   if (p.content === 'image' && !p.picture)
     throw new Error('请先上传要匹配的图片');
+  if (p.content === 'video' && (!p.picture?.frames || !p.picture.duration))
+    throw new Error('请先上传要匹配的视频');
+  if (p.picture?.frames !== undefined || p.picture?.duration !== undefined) {
+    const ref = p.picture;
+    if (
+      !ref ||
+      !Number.isFinite(ref.duration) ||
+      ref.duration! <= 0 ||
+      ref.duration! > 86_400 ||
+      !Array.isArray(ref.frames) ||
+      ref.frames.length !== 3 ||
+      ref.frames.some(
+        frame =>
+          !Array.isArray(frame) ||
+          frame.length !== 3072 ||
+          frame.some(v => !Number.isInteger(v) || v < 0 || v > 255),
+      )
+    )
+      throw new Error('视频匹配数据无效，请重新上传视频');
+  }
   if (
     p.picture &&
     (typeof p.picture.name !== 'string' ||

@@ -74,6 +74,40 @@ describe('compact reaction history without discarding task data', () => {
       state.batches[5].tasks[0].text,
     );
   });
+  it('round-trips compact video references and validates all three frame signatures', () => {
+    const state = largeHistory();
+    const picture = {
+      name: 'reference.webm',
+      width: 100,
+      height: 100,
+      pixels: Array.from({ length: 3072 }, () => 128),
+      preview: 'data:image/jpeg;base64,YQ==',
+      duration: 3,
+      frames: Array.from({ length: 3 }, () =>
+        Array.from({ length: 3072 }, () => 128),
+      ),
+    };
+    state.preferences = {
+      ...state.preferences,
+      content: 'video',
+      text: '',
+      picture,
+    };
+    for (const batch of state.batches) batch.rules = state.preferences;
+    const stored = encodeReactionState(validateReactionState(state));
+    expect(stored.pictures).toHaveLength(1);
+    expect(
+      decodeReactionState(JSON.parse(JSON.stringify(stored))).preferences,
+    ).toEqual(state.preferences);
+    picture.frames[1][12] = 256;
+    expect(() => validateReactionState(state)).toThrow('视频匹配数据无效');
+  });
+  it('rejects video mode without a video reference while retaining legacy text preferences', () => {
+    const state = largeHistory();
+    expect(validateReactionState(state).preferences.content).toBeUndefined();
+    state.preferences = { ...state.preferences, content: 'video' };
+    expect(() => validateReactionState(state)).toThrow('上传要匹配的视频');
+  });
   it.each([-1, 0.5, 100])('rejects invalid text references: %s', index => {
     const stored = encodeReactionState(largeHistory());
     stored.batches[0].tasks[0].textIndex = index;

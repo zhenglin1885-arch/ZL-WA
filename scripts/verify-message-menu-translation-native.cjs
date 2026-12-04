@@ -267,7 +267,10 @@ async function check() {
     originalMessageUnchanged: true,
   };
 }
-module.exports = async function verifyMessageMenuTranslation(base) {
+module.exports = async function verifyMessageMenuTranslation(
+  base,
+  fixture = { html, check: check.toString() },
+) {
   const req = process
     .getBuiltinModule('module')
     .createRequire(process.execPath);
@@ -277,7 +280,8 @@ module.exports = async function verifyMessageMenuTranslation(base) {
   const isolated = session.fromPartition(partition);
   await isolated.protocol.handle(
     'https',
-    () => new Response(html, { headers: { 'Content-Type': 'text/html' } }),
+    () =>
+      new Response(fixture.html, { headers: { 'Content-Type': 'text/html' } }),
   );
   const win = new BrowserWindow({
     show: false,
@@ -286,7 +290,7 @@ module.exports = async function verifyMessageMenuTranslation(base) {
   try {
     await win.loadURL('https://web.whatsapp.com/');
     return await win.webContents.executeJavaScript(
-      `window.menuTestTick=${guest.translationTick.toString()};window.menuTestResult=${guest.translationResult.toString()};(${check.toString()})()`,
+      `window.menuTestTick=${guest.translationTick.toString()};window.menuTestResult=${guest.translationResult.toString()};(${fixture.check})()`,
     );
   } finally {
     win.destroy();
