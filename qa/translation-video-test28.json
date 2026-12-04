@@ -1,0 +1,27 @@
+{
+  "version": "7.3.10",
+  "sourceBase": "c2332f32efd25fdd64c67d6ce93b27f627eb6007",
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "unitTests": {
+    "passed": 1020,
+    "skipped": 2,
+    "total": 1022,
+    "suitesPassed": 90
+  },
+  "realAccountVerified": false,
+  "packagingFiles": [
+    ".github/workflows/windows-neutral-ui-test25.yml",
+    "docs/TRANSLATION-VIDEO-TEST28.md",
+    "qa/translation-video-test28.json",
+    "qa/translation-video-proof-test28.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-neutral-ui-test25.yml": "3ae1a9cd8614cc9ab1000728a270670e1e6fbb8f950af1263b04824d97444591",
+    "docs/TRANSLATION-VIDEO-TEST28.md": "dd624f12527437a7bb3036f3497320b4b75462b3668ecb7682d446919bfa6c6d",
+    "qa/translation-video-proof-test28.json": "41a4af6ea1194d32c95e6d9e9bb63c222573538a0abe6c9d0ea4ef3c434cd0c3"
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "sourceBase": "c2332f32efd25fdd64c67d6ce93b27f627eb6007",
+  "passed": true,
+  "realAccountVerified": false,
+  "mode": "isolated Chromium pages and synthetic videos; native Windows verification required before publishing",
+  "translation": {
+    "verify-message-translation-native": {
+      "normalMessagesTranslated": 3,
+      "nonMessageCardsExcluded": 2
+    },
+    "verify-translation-cache-native": {
+      "warmCacheBeforeHostPoll": true,
+      "buttonsBeforeHostPoll": true,
+      "coldCacheWithoutProvider": true,
+      "staleResultsRejected": true,
+      "manualRefreshPreserved": true,
+      "automaticCacheMissPreserved": true
+    },
+    "verify-message-menu-translation-native": {
+      "menuOptionsExcluded": true,
+      "nativeMenuAndPreviewUnchanged": true,
+      "existingContainerMoves": 0,
+      "nativeMenuMutations": 0,
+      "currentTranslationImmediate": true,
+      "captionReplacementPreserved": true,
+      "otherMessageTranslationImmediate": true,
+      "arrowAndRightClickWithoutDelay": true,
+      "portalTranslationImmediate": true,
+      "nativeActionsReceived": 9,
+      "hiddenMenuUntouched": true,
+      "disableReceptionPreserved": true,
+      "originalMessageUnchanged": true
+    }
+  },
+  "videoRepeats": [
+    {
+      "threeFrames": true,
+      "sameVideoMatched": true,
+      "resizedVideoMatched": true,
+      "mp4VideoMatched": true,
+      "sameCoverDifferentMiddleRejected": true,
+      "durationMismatchRejected": true,
+      "invalidVideoRejected": true,
+      "previewIsJpeg": true,
+      "noRealMessagesSent": true
+    },
+    {
+      "threeFrames": true,
+      "sameVideoMatched": true,
+      "resizedVideoMatched": true,
+      "mp4VideoMatched": true,
+      "sameCoverDifferentMiddleRejected": true,
+      "durationMismatchRejected": true,
+      "invalidVideoRejected": true,
+      "previewIsJpeg": true,
+      "noRealMessagesSent": true
+    },
+    {
+      "threeFrames": true,
+      "sameVideoMatched": true,
+      "resizedVideoMatched": true,
+      "mp4VideoMatched": true,
+      "sameCoverDifferentMiddleRejected": true,
+      "durationMismatchRejected": true,
+      "invalidVideoRejected": true,
+      "previewIsJpeg": true,
+      "noRealMessagesSent": true
+    }
+  ]
+}
