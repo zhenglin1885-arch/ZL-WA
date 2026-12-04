@@ -17,6 +17,7 @@ export async function translateAccount(
   rateLimited?: boolean;
   unavailable?: boolean;
   retryAfterMs?: number;
+  httpStatus?: number;
 }> {
   try {
     if (engine !== 'Google' && engine !== 'LibreTranslate' && !apiKey)
@@ -107,6 +108,7 @@ export async function translateAccount(
       return {
         text: '',
         error: true,
+        httpStatus: response.status,
         ...(engine === 'Google' && response.status === 429
           ? {
               rateLimited: true,

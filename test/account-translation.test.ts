@@ -131,7 +131,7 @@ it('reports Google no-key HTTP 429 as rate limiting without implying paid quota'
     'Google',
     'auto',
   );
-  expect(result).toMatchObject({ error: true, text: '' });
+  expect(result).toMatchObject({ error: true, text: '', httpStatus: 429 });
   expect(result.message).toContain('429');
   expect(result.message).toContain('临时限流');
   expect(result.message).not.toContain('额度');
@@ -172,6 +172,7 @@ it.each([403, 408, 429, 500, 502, 503, 504])(
       'en',
     );
     expect(result.error).toBe(true);
+    expect(result.httpStatus).toBe(status);
     expect(Boolean(result.rateLimited || result.unavailable)).toBe(true);
     expect(result.retryAfterMs).toBe(17_000);
   },

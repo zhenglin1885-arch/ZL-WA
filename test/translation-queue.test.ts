@@ -316,6 +316,80 @@ describe('automatic MyMemory fallback lane', () => {
     jest.clearAllTimers();
     jest.useRealTimers();
   });
+  it.each([429, 503])(
+    'retains Google HTTP %s when the backup also fails, including during cooldown',
+    async status => {
+      const queue = new TranslationQueue();
+      const google = jest.fn(async () => ({
+        text: '',
+        error: true,
+        httpStatus: status,
+        rateLimited: status === 429,
+        unavailable: status === 503,
+        message: 'do-not-copy-provider-details',
+      }));
+      const backup = jest.fn(async () => ({
+        text: '',
+        error: true,
+        provider: 'MyMemory',
+        message: '备用翻译额度已用完',
+      }));
+      const first = await queue.enqueue(
+        'private-account',
+        false,
+        google,
+        true,
+        backup,
+      );
+      expect(first).toMatchObject({
+        error: true,
+        provider: 'MyMemory',
+        message: expect.stringContaining(`Google HTTP ${status}`),
+      });
+      expect((first as any).message).toContain('备用翻译额度已用完');
+      expect((first as any).message).not.toContain('do-not-copy');
+      expect(queue.diagnostics()).toMatchObject({
+        scope: 'application',
+        googleCooldownMs: 5000,
+        lastGoogleFailure: {
+          kind: status === 429 ? 'rate-limited' : 'unavailable',
+          httpStatus: status,
+        },
+      });
+      expect(JSON.stringify(queue.diagnostics())).not.toMatch(
+        /private-account|provider-details|额度/,
+      );
+      const duringCooldown = queue.enqueue(
+        'another-account',
+        false,
+        google,
+        true,
+        backup,
+      );
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(await duringCooldown).toMatchObject({
+        message: expect.stringContaining(`Google HTTP ${status}`),
+      });
+      expect(google).toHaveBeenCalledTimes(1);
+      expect(backup).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(4000);
+      expect(
+        await queue.enqueue(
+          'another-account',
+          false,
+          async () => ({ text: 'Google recovered', error: false }),
+          true,
+          backup,
+        ),
+      ).toEqual({ text: 'Google recovered', error: false });
+      expect(queue.diagnostics()).toMatchObject({
+        googleCooldownMs: 0,
+        lastGoogleFailure: null,
+      });
+      queue.dispose();
+    },
+  );
+
   it('switches immediately on Google 429, skips Google during cooldown, then probes Google first and recovers', async () => {
     const queue = new TranslationQueue();
     const google = jest

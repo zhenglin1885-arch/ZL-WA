@@ -209,10 +209,15 @@ const SettingsPanel = observer(
             service.id,
             test,
           );
+          const provider =
+            result.provider ||
+            (test === 'incoming'
+              ? saved.translation.receiveEngine
+              : saved.translation.engine);
           setNotice(
             result.error
               ? result.message || '翻译测试失败'
-              : `翻译测试成功：${result.text}`,
+              : `翻译测试成功（${provider === 'MyMemory' ? '备用 MyMemory' : provider}）：${result.text}${provider === 'MyMemory' ? '；本次使用了备用通道，不能据此确认 Google 已恢复。' : ''}`,
           );
         } else if (test) {
           const result = await ipcRenderer.invoke(

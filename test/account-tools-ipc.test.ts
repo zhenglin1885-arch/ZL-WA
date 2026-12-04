@@ -1113,6 +1113,19 @@ describe('privileged account tools IPC', () => {
     expect(s.closeAllConnections).not.toHaveBeenCalled();
     expect(s.clearAuthCache).not.toHaveBeenCalled();
   });
+  it('includes a bounded translation queue snapshot in existing copy diagnostics', async () => {
+    const result = await invoke('proxy-diagnostics', 'account-1');
+    expect(result.translation).toEqual({
+      scope: 'application',
+      waiting: 0,
+      active: 0,
+      googleActive: false,
+      googleCooldownMs: 0,
+      lastGoogleFailure: null,
+    });
+    expect(JSON.stringify(result.translation)).not.toContain('account-1');
+  });
+
   it('normalizes the configured proxy host and cancels a rejected Basic credential retry with redacted diagnostics', async () => {
     const config = defaultTools();
     config.proxy = {

@@ -555,6 +555,7 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
         route,
         bridge: bridges.get(id)?.diagnostics() || null,
         lastAuthenticationFailure: authFailures.get(id) || null,
+        translation: translations.diagnostics(),
       };
     },
   );

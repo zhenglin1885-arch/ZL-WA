@@ -5,6 +5,7 @@ interface ProviderResult {
   unavailable?: boolean;
   fromCache?: boolean;
   retryAfterMs?: number;
+  httpStatus?: number;
   message?: string;
 }
 interface Job {
@@ -37,6 +38,12 @@ export default class TranslationQueue {
   private googleFailures = 0;
 
   private googleCooldown = 0;
+
+  private googleFailure: {
+    kind: 'rate-limited' | 'unavailable';
+    httpStatus: number | null;
+    at: number;
+  } | null = null;
 
   private timer?: ReturnType<typeof setTimeout>;
 
@@ -110,6 +117,28 @@ export default class TranslationQueue {
 
   googleUnavailable(): boolean {
     return Date.now() < this.googleCooldown;
+  }
+
+  diagnostics() {
+    return {
+      scope: 'application',
+      waiting: this.waiting.length,
+      active: this.active.size,
+      googleActive: this.googleActive,
+      googleCooldownMs: Math.max(0, this.googleCooldown - Date.now()),
+      lastGoogleFailure: this.googleFailure ? { ...this.googleFailure } : null,
+    };
+  }
+
+  private describeFallback(value: unknown): unknown {
+    const result = value as ProviderResult | undefined;
+    if (!result?.error || !this.googleFailure) return value;
+    const { kind, httpStatus } = this.googleFailure;
+    const primary = `Google${httpStatus ? ` HTTP ${httpStatus}` : ''}：${kind === 'rate-limited' ? '请求受限' : '连接或服务暂不可用'}`;
+    return {
+      ...result,
+      message: `${primary}；备用通道：${result.message || '翻译失败'}`,
+    };
   }
 
   dispose(): void {
@@ -214,6 +243,16 @@ export default class TranslationQueue {
           !usingFallback &&
           (result?.rateLimited || result?.unavailable)
         ) {
+          this.googleFailure = {
+            kind: result.rateLimited ? 'rate-limited' : 'unavailable',
+            httpStatus:
+              Number.isInteger(result.httpStatus) &&
+              result.httpStatus! >= 100 &&
+              result.httpStatus! <= 599
+                ? result.httpStatus!
+                : null,
+            at: Date.now(),
+          };
           this.googleFailures += 1;
           const backoff = Math.min(
             120_000,
@@ -226,7 +265,7 @@ export default class TranslationQueue {
           );
           if (job.fallback && !this.disposed) {
             try {
-              job.resolve(await this.execute(job, true));
+              job.resolve(this.describeFallback(await this.execute(job, true)));
             } catch (error) {
               job.reject(error);
             }
@@ -239,7 +278,7 @@ export default class TranslationQueue {
           job.resolve({
             ...result,
             retryAfterMs: delay,
-            message: `Google 请求过于频繁，已自动重试 ${job.attempts - 1} 次；请约 ${Math.ceil(delay / 1000)} 秒后重试`,
+            message: `Google ${result.rateLimited ? '请求过于频繁' : '连接或服务暂不可用'}，已自动重试 ${job.attempts - 1} 次；请约 ${Math.ceil(delay / 1000)} 秒后重试`,
           });
         } else {
           if (
@@ -250,8 +289,9 @@ export default class TranslationQueue {
           ) {
             this.googleFailures = 0;
             this.googleCooldown = 0;
+            this.googleFailure = null;
           }
-          job.resolve(value);
+          job.resolve(usingFallback ? this.describeFallback(value) : value);
         }
       }, job.reject)
       .finally(() => {
