@@ -16,6 +16,7 @@ async function check() {
   };
   const bubble = document.querySelector('.message-out');
   const source = document.querySelector('.selectable-text');
+  const mount = bubble.querySelector('.copyable-text');
   const frame = () =>
     new Promise(resolve => {
       requestAnimationFrame(() => requestAnimationFrame(resolve));
@@ -24,15 +25,14 @@ async function check() {
   document.querySelector('[data-zl-translate]').click();
   let [job] = tick(config);
   result(job.id, job.token, { text: '大家早上好', error: false });
-  const container = document.querySelector('[data-zl-translation]');
-  const initialTranslationRendered =
+  const container = bubble.querySelector('[data-zl-translation]');
+  assert(
     container.querySelector('[data-zl-translation-text]').textContent ===
-    '大家早上好';
-  assert(initialTranslationRendered, 'Initial translation missing');
-  document.querySelector('[data-zl-retranslate]').click();
+      '大家早上好',
+    'Initial translation missing',
+  );
+  container.querySelector('[data-zl-retranslate]').click();
   [job] = tick(config);
-  // Reproduce semantic menu items nested in the same native message. This
-  // used to change readIncoming and create translation controls in the menu.
   const menu = document.createElement('div');
   menu.setAttribute('role', 'menu');
   menu.innerHTML = [
@@ -48,32 +48,85 @@ async function check() {
   ]
     .map(
       text =>
-        `<div role="menuitem"><span class="selectable-text">${
-          text
-        }</span></div>`,
+        `<div role="menuitem"><span class="selectable-text">${text}</span></div>`,
     )
     .join('');
-  bubble.querySelector('.copyable-text').append(menu);
+  // Native menu previews can also clone our translation attributes. Those
+  // clones are WhatsApp-owned DOM and must never be treated as our controller.
+  menu.append(container.cloneNode(true));
+  mount.append(menu);
   const menuBefore = menu.outerHTML;
-  const read = window.__zlTranslation.readIncoming(bubble);
-  assert(
-    read === 'Bom dia, amigos',
-    'Native menu options leaked into message text',
-  );
+  const mutations = [];
+  const observer = new MutationObserver(changes => {
+    mutations.push(...changes);
+  });
+  observer.observe(mount, { childList: true });
+  const menuChanges = [];
+  const menuObserver = new MutationObserver(changes => {
+    menuChanges.push(...changes);
+  });
+  menuObserver.observe(menu, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
   for (let i = 0; i < 8; i += 1) {
     window.__zlTranslation.dirty = true;
     tick(config);
   }
-  assert(menu.outerHTML === menuBefore, 'Translation changed the native menu');
+  await frame();
+  assert(
+    window.__zlTranslation.readIncoming(bubble) === 'Bom dia, amigos',
+    'Menu options leaked into message text',
+  );
+  assert(
+    menu.outerHTML === menuBefore,
+    'Translation changed the native menu or its cloned preview',
+  );
+  assert(
+    mutations.length === 0,
+    'An unchanged translation was detached/reappended while menu opened',
+  );
+  assert(menuChanges.length === 0, 'Translation mutated native menu DOM');
   assert(
     window.__zlTranslation.queue.length === 0,
-    'Opening menu submitted translations',
+    'Menu options started provider work',
   );
-  result(job.id, job.token, { text: '更新的译文', error: false });
+  result(job.id, job.token, {
+    text: '菜单打开时立即显示的新译文',
+    error: false,
+  });
   assert(
-    document.querySelector('[data-zl-translation-text]').textContent ===
-      '大家早上好',
-    'Async translation moved the bubble while native menu was open',
+    container.querySelector('[data-zl-translation-text]').textContent ===
+      '菜单打开时立即显示的新译文',
+    'Translation waited for menu close',
+  );
+  assert(
+    menu.isConnected && menu.outerHTML === menuBefore,
+    'Receiving translation changed the native menu',
+  );
+  // A second message must also be discovered and translated while the first
+  // message's menu is open. No global scanning or rendering pause is allowed.
+  const other = document.createElement('div');
+  other.className = 'message-in';
+  other.dataset.id = 'false_100@c.us_other';
+  other.innerHTML =
+    '<div class="copyable-text"><span class="selectable-text">Outra mensagem</span></div>';
+  document.querySelector('#main').append(other);
+  window.__zlTranslation.dirty = true;
+  tick(config);
+  assert(
+    other.querySelector('[data-zl-translate]'),
+    'Menu prevented scanning other messages',
+  );
+  other.querySelector('[data-zl-translate]').click();
+  [job] = tick(config);
+  result(job.id, job.token, { text: '其他消息也立即显示', error: false });
+  assert(
+    other.querySelector('[data-zl-translation-text]').textContent ===
+      '其他消息也立即显示',
+    'Menu delayed another message translation',
   );
   let nativeClicks = 0;
   const receiveNativeClick = () => {
@@ -81,36 +134,26 @@ async function check() {
   };
   for (const item of menu.querySelectorAll('[role="menuitem"]')) {
     item.addEventListener('click', receiveNativeClick);
-    const down = new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-    });
-    assert(item.dispatchEvent(down), 'Native menu pointerdown was intercepted');
+    assert(
+      item.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }),
+      ),
+      'Native pointerdown intercepted',
+    );
     assert(
       item.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
       ),
-      'Native menu click was intercepted',
+      'Native click intercepted',
     );
   }
-  assert(
-    nativeClicks === 9,
-    'Native menu actions did not receive their clicks',
-  );
-  menu.remove();
-  tick(config);
-  assert(
-    document.querySelector('[data-zl-translation-text]').textContent ===
-      '更新的译文',
-    'Deferred translation did not resume after closing menu',
-  );
-  assert(
-    document.querySelectorAll('[data-zl-translation]').length === 1,
-    'Duplicate translations after closing menu',
-  );
-  // Pause during the gap between the arrow event and React mounting its menu.
-  document.querySelector('[data-zl-retranslate]').click();
+  assert(nativeClicks === 9, 'Native menu actions did not receive clicks');
+  // Opening arrow and right-click events must not impose a timer or pause.
+  container.querySelector('[data-zl-retranslate]').click();
   [job] = tick(config);
   const arrow = document.querySelector('[data-icon="down-context"]');
   assert(
@@ -121,75 +164,107 @@ async function check() {
         button: 0,
       }),
     ),
-    'Arrow input was cancelled',
+    'Arrow input cancelled',
   );
-  result(job.id, job.token, { text: '延迟菜单测试', error: false });
   assert(
-    document.querySelector('[data-zl-translation-text]').textContent ===
-      '更新的译文',
-    'Layout changed before lazy menu could mount',
+    bubble.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      }),
+    ),
+    'Right click cancelled',
   );
-  await new Promise(resolve => {
-    setTimeout(resolve, 450);
-  });
+  result(job.id, job.token, { text: '点击箭头也不延迟译文', error: false });
+  assert(
+    container.querySelector('[data-zl-translation-text]').textContent ===
+      '点击箭头也不延迟译文',
+    'Arrow or right click delayed rendering',
+  );
   await frame();
-  tick(config);
   assert(
-    document.querySelector('[data-zl-translation-text]').textContent ===
-      '延迟菜单测试',
-    'Translation stayed paused after an unopened menu',
+    mutations.length === 0,
+    'Translation updates moved the existing container',
   );
-  // A menu in a portal outside #main must also keep the current message stable.
+  assert(
+    menuChanges.length === 0,
+    'Translation updates changed the native menu',
+  );
+  observer.disconnect();
+  menuObserver.disconnect();
+  // A portal outside the conversation gets the same immediate behavior.
   document.body.append(menu);
-  document.querySelector('[data-zl-retranslate]').click();
+  container.querySelector('[data-zl-retranslate]').click();
   [job] = tick(config);
-  result(job.id, job.token, { text: '不应显示的旧聊天译文', error: false });
-  document.querySelector('header span').title = 'Chat B';
-  source.textContent = 'Outro chat';
-  await Promise.resolve();
-  menu.remove();
-  await frame();
-  tick(config);
+  result(job.id, job.token, { text: '外部菜单也不延迟译文', error: false });
   assert(
-    !document
-      .querySelector('[data-zl-translation-text]')
-      .textContent.includes('不应显示'),
-    'Old chat deferred result leaked after switching chat',
+    container.querySelector('[data-zl-translation-text]').textContent ===
+      '外部菜单也不延迟译文',
+    'Portal menu delayed translation',
   );
-  // Hidden menus must remain untouched, without suspending normal translation.
   menu.hidden = true;
-  bubble.append(menu);
   window.__zlTranslation.dirty = true;
   tick(config);
   assert(
     menu.outerHTML ===
       menuBefore.replace('<div role="menu">', '<div role="menu" hidden="">'),
-    'Hidden native menu was decorated',
-  );
-  assert(
-    document.querySelectorAll('[data-zl-translation]').length === 1,
-    'Hidden menu acquired translation controls',
+    'Hidden native menu modified',
   );
   menu.hidden = false;
   tick({ ...config, incoming: false });
   assert(
-    !document.querySelector('[data-zl-translation]'),
-    'Turning off reception did not remove translations during a menu',
+    window.__zlTranslation.translationNodes(document, '[data-zl-translation]')
+      .length === 0,
+    'Disabling incoming did not remove own translations',
   );
-  assert(source.textContent === 'Outro chat', 'Original message changed');
+  assert(
+    menu.outerHTML === menuBefore,
+    'Disabling incoming modified native preview',
+  );
+  assert(source.textContent === 'Bom dia, amigos', 'Original message changed');
+  // Rebuilt captions still need a genuine reattachment, while retaining the
+  // existing translated text and controller rather than requesting it again.
+  tick(config);
+  const retained = bubble.querySelector('[data-zl-translation]');
+  const retainedText = retained.querySelector(
+    '[data-zl-translation-text]',
+  ).textContent;
+  const replacement = document.createElement('div');
+  replacement.className = 'copyable-text';
+  replacement.innerHTML =
+    '<img alt="media"><span class="selectable-text">Bom dia, amigos</span>';
+  mount.replaceWith(replacement);
+  window.__zlTranslation.dirty = true;
+  tick(config);
+  assert(
+    replacement.querySelector('[data-zl-translation]') === retained,
+    'Rebuilt caption lost its controller',
+  );
+  assert(
+    retained.querySelector('[data-zl-translation-text]').textContent ===
+      retainedText,
+    'Rebuilt caption lost its translation',
+  );
+  assert(
+    menu.outerHTML === menuBefore,
+    'Caption rebuilding modified the native menu',
+  );
+
   return {
     menuOptionsExcluded: true,
-    nativeMenuUnchanged: true,
+    nativeMenuAndPreviewUnchanged: true,
+    existingContainerMoves: mutations.length,
+    nativeMenuMutations: menuChanges.length,
+    currentTranslationImmediate: true,
+    captionReplacementPreserved: true,
+    otherMessageTranslationImmediate: true,
+    arrowAndRightClickWithoutDelay: true,
+    portalTranslationImmediate: true,
     nativeActionsReceived: 9,
-    asyncLayoutDeferred: true,
-    translationResumed: true,
-    lazyArrowPreserved: true,
-    portalMenuCovered: true,
-    staleChatDropped: true,
-    hiddenMenuExcluded: true,
+    hiddenMenuUntouched: true,
     disableReceptionPreserved: true,
     originalMessageUnchanged: true,
-    initialTranslationRendered,
   };
 }
 module.exports = async function verifyMessageMenuTranslation(base) {

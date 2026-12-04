@@ -36,7 +36,9 @@ export function translationTick(
   )
     return [];
   const page = window as any;
-  const revision = 22;
+  const nativeMenu =
+    '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-animate-dropdown], [data-animate-dropdown-item]';
+  const revision = 23;
   const previous = page.__zlTranslation;
   if (previous && (previous.revision !== revision || !previous.ready)) {
     // Long-lived webviews may outlive the host renderer. Retire old callbacks
@@ -53,7 +55,6 @@ export function translationTick(
     previous.observer?.disconnect();
     previous.noticeResizeObserver?.disconnect();
     clearTimeout(previous.noticeTimer);
-    clearTimeout(previous.menuResumeTimer);
     cancelAnimationFrame(previous.scanFrame);
     for (const listener of previous.listeners || [])
       listener.target.removeEventListener(
@@ -64,6 +65,7 @@ export function translationTick(
     for (const container of document.querySelectorAll<HTMLElement>(
       '[data-zl-translation]',
     )) {
+      if (container.closest(nativeMenu)) continue;
       const record = previous.controls?.get(container);
       if (
         record?.status === 'done' &&
@@ -117,49 +119,18 @@ export function translationTick(
     // Native menus may be portalled into a message, or clone its text/ID.
     // They belong to WhatsApp: never read their options as message content or
     // inject translation controls into them while the menu is opening.
-    const nativeMenu =
-      '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-animate-dropdown], [data-animate-dropdown-item]';
     state.nativeMenu = nativeMenu;
-    state.deferredChanges = [];
-    state.menuOpen = () =>
-      Date.now() < (state.menuOpeningUntil || 0) ||
+    state.translationNodes = (root: ParentNode, selector: string) =>
+      [...root.querySelectorAll<HTMLElement>(selector)].filter(
+        node => !node.closest(nativeMenu),
+      );
+    state.nativeMenuVisible = () =>
       [...document.querySelectorAll<HTMLElement>(nativeMenu)].some(
         node =>
           node.getClientRects().length > 0 &&
           getComputedStyle(node).visibility !== 'hidden' &&
           !node.closest('[aria-hidden="true"]'),
       );
-    const openingMenu = (event: Event) => {
-      const target = event.target as Element;
-      if (
-        !target?.closest?.(
-          '#main, [data-testid="conversation-panel-messages"]',
-        ) ||
-        !target.closest(
-          '.message-in, .message-out, [data-id^="true_"], [data-id^="false_"], [data-testid="msg-container"]',
-        )
-      )
-        return;
-      const arrow =
-        '[data-icon="down-context"], [data-icon="down-context-filled"], [data-testid="msg-menu"]';
-      if (
-        event.type !== 'contextmenu' &&
-        !target.closest(arrow) &&
-        !target.closest('button, [role="button"]')?.querySelector(arrow)
-      )
-        return;
-      // Allow React to create its lazy menu before any translation reflow.
-      // This listener observes the event; it never cancels native input.
-      state.menuOpeningUntil = Date.now() + 350;
-      clearTimeout(state.menuResumeTimer);
-      state.menuResumeTimer = setTimeout(() => {
-        if (page.__zlTranslation !== state || !state.ready) return;
-        state.dirty = true;
-        state.scheduleScan();
-      }, 360);
-    };
-    listen(window, 'pointerdown', openingMenu, true);
-    listen(window, 'contextmenu', openingMenu, true);
 
     // Emoji decorators can be IMG/contenteditable=false nodes. innerText alone
     // loses them, so read only message text and reconstruct emoji alt characters.
@@ -742,13 +713,12 @@ export function translationTick(
 
     // Adjust only for our own added/removed translation height. Never force a
     // chat to the bottom if WhatsApp/user has selected an unread/history anchor.
-    state.withScroll = (
-      node: Element | null,
-      mutate: () => void,
-      deferForMenu = true,
-    ) => {
-      if (deferForMenu && state.config.incoming && state.menuOpen()) {
-        state.deferredChanges.push({ node, mutate, chat: state.chatKey() });
+    state.withScroll = (node: Element | null, mutate: () => void) => {
+      // A native menu anchors to the current message. Render translations
+      // immediately, but do not programmatically scroll its anchor out from
+      // under it. Normal history/bottom anchoring is unchanged outside menus.
+      if (state.nativeMenuVisible()) {
+        mutate();
         return;
       }
       let scroller = node?.parentElement;
@@ -841,7 +811,6 @@ export function translationTick(
       });
     };
     state.cancelPending = () => {
-      state.deferredChanges = [];
       for (const job of state.pending.values()) {
         const current = job.record;
         if (job.direction === 'incoming' && current?.status === 'pending') {
@@ -1225,7 +1194,7 @@ export function translationTick(
     state.ready = true;
   }
   const state = page.__zlTranslation;
-  if (!state.menuOpen()) state.expireIncoming();
+  state.expireIncoming();
   if (
     JSON.stringify({ ...state.config, textColor: config.textColor }) !==
     JSON.stringify(config)
@@ -1236,13 +1205,10 @@ export function translationTick(
     if (state.signature !== state.receiveKey(config) || !config.incoming) {
       state.incoming = new WeakMap();
       state.incomingByBubble = new WeakMap();
-      state.withScroll(
-        document.querySelector('[data-zl-translation]'),
-        () =>
-          document
-            .querySelectorAll('[data-zl-translation]')
-            .forEach(n => n.remove()),
-        false,
+      state.withScroll(document.querySelector('[data-zl-translation]'), () =>
+        state
+          .translationNodes(document, '[data-zl-translation]')
+          .forEach((n: Element) => n.remove()),
       );
     }
     if (config.preview && (!state.config.preview || !state.config.incoming))
@@ -1253,12 +1219,6 @@ export function translationTick(
     state.notice('');
   }
   state.config = config;
-  if (!state.menuOpen()) {
-    const deferred = state.deferredChanges.splice(0);
-    for (const change of deferred)
-      if (change.node?.isConnected && change.chat === state.chatKey())
-        state.withScroll(change.node, change.mutate);
-  }
   state.positionNotice?.();
   const textColor =
     config.textColor && CSS.supports('color', config.textColor)
@@ -1269,15 +1229,15 @@ export function translationTick(
     for (const label of document.querySelectorAll<HTMLElement>(
       '[data-zl-translation-text], [data-zl-retranslate]',
     ))
-      label.style.color = textColor;
+      if (!label.closest(nativeMenu)) label.style.color = textColor;
     for (const container of document.querySelectorAll<HTMLElement>(
       '[data-zl-translation]',
     ))
-      container.style.borderTopColor = textColor;
+      if (!container.closest(nativeMenu))
+        container.style.borderTopColor = textColor;
   }
   const scan =
     config.incoming &&
-    !state.menuOpen() &&
     (state.dirty ||
       (state.autoDeferred && Date.now() >= state.settleUntil) ||
       Date.now() - state.lastScan > 1500);
@@ -1337,7 +1297,8 @@ export function translationTick(
       if (seenBubbles.has(bubble)) continue;
       seenBubbles.add(bubble);
       if (state.isNonTranslatableBubble(bubble)) {
-        for (const decoration of bubble.querySelectorAll(
+        for (const decoration of state.translationNodes(
+          bubble,
           '[data-zl-translation], [data-zl-translation-text], [data-zl-retranslate], [data-zl-translate]',
         ))
           decoration.remove();
@@ -1365,11 +1326,12 @@ export function translationTick(
         : '';
       const identity = `${state.chatKey()}:${messageId || ''}`;
       if (messageId && seenIdentities.has(identity)) {
-        bubble
-          .querySelectorAll(
+        state
+          .translationNodes(
+            bubble,
             '[data-zl-translation], [data-zl-translation-text], [data-zl-retranslate], [data-zl-translate]',
           )
-          .forEach(node => node.remove());
+          .forEach((node: Element) => node.remove());
         continue;
       }
       if (processed >= 24) break;
@@ -1391,7 +1353,8 @@ export function translationTick(
         record?.container.remove();
         // A rebuilt bubble may carry a cloned decoration without its WeakMap
         // record. It is ours to replace; never append a second copy beside it.
-        for (const decoration of bubble.querySelectorAll(
+        for (const decoration of state.translationNodes(
+          bubble,
           '[data-zl-translation], [data-zl-translation-text], [data-zl-retranslate], [data-zl-translate]',
         ))
           decoration.remove();
@@ -1533,27 +1496,36 @@ export function translationTick(
       }
       // Move an existing controller after caption/whole-message replacement;
       // keep a single pending request and discard only our cloned decorations.
-      for (const decoration of bubble.querySelectorAll('[data-zl-translation]'))
+      for (const decoration of state.translationNodes(
+        bubble,
+        '[data-zl-translation]',
+      ))
         if (decoration !== record.container) decoration.remove();
-      for (const orphan of bubble.querySelectorAll(
+      for (const orphan of state.translationNodes(
+        bubble,
         '[data-zl-translation-text], [data-zl-retranslate], [data-zl-translate]',
       ))
         if (!orphan.closest('[data-zl-translation]')) orphan.remove();
       const lastSource = sourceNodes.at(-1) || textNode;
       const mount = lastSource.closest('.copyable-text');
-      state.withScroll(textNode, () => {
-        if (mount && bubble.contains(mount)) {
-          if (
-            record.container.parentElement !== mount ||
-            mount.lastElementChild !== record.container
-          )
-            mount.append(record.container);
-        } else if (lastSource === bubble) {
-          if (bubble.lastElementChild !== record.container)
-            bubble.append(record.container);
-        } else if (lastSource.nextElementSibling !== record.container)
-          lastSource.after(record.container);
-      });
+      // Native menus/reactions can be inserted after an existing translation.
+      // Their insertion is not a reason to detach/reappend our container: that
+      // changes the menu's anchor and can trigger repeated native re-layout.
+      const target =
+        mount && bubble.contains(mount)
+          ? mount
+          : lastSource === bubble
+            ? bubble
+            : lastSource.parentElement;
+      const beforeSource =
+        lastSource.compareDocumentPosition(record.container) ===
+        Node.DOCUMENT_POSITION_PRECEDING;
+      if (record.container.parentElement !== target || beforeSource)
+        state.withScroll(textNode, () => {
+          if (mount && bubble.contains(mount)) mount.append(record.container);
+          else if (lastSource === bubble) bubble.append(record.container);
+          else lastSource.after(record.container);
+        });
       if (record.input !== bubble) {
         for (const job of state.pending.values())
           if (job.record === record) {
@@ -1586,9 +1558,9 @@ export function translationTick(
     document.querySelector('[data-zl-translation]')
   )
     state.withScroll(document.querySelector('[data-zl-translation]'), () =>
-      document
-        .querySelectorAll('[data-zl-translation]')
-        .forEach(n => n.remove()),
+      state
+        .translationNodes(document, '[data-zl-translation]')
+        .forEach((n: Element) => n.remove()),
     );
   return drain ? state.queue.splice(0, 4) : [];
 }
