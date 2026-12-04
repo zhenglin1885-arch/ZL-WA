@@ -36,7 +36,7 @@ export function translationTick(
   )
     return [];
   const page = window as any;
-  const revision = 21;
+  const revision = 22;
   const previous = page.__zlTranslation;
   if (previous && (previous.revision !== revision || !previous.ready)) {
     // Long-lived webviews may outlive the host renderer. Retire old callbacks
@@ -53,6 +53,7 @@ export function translationTick(
     previous.observer?.disconnect();
     previous.noticeResizeObserver?.disconnect();
     clearTimeout(previous.noticeTimer);
+    clearTimeout(previous.menuResumeTimer);
     cancelAnimationFrame(previous.scanFrame);
     for (const listener of previous.listeners || [])
       listener.target.removeEventListener(
@@ -113,11 +114,57 @@ export function translationTick(
           typeof options === 'boolean' ? options : Boolean(options?.capture),
       });
     };
+    // Native menus may be portalled into a message, or clone its text/ID.
+    // They belong to WhatsApp: never read their options as message content or
+    // inject translation controls into them while the menu is opening.
+    const nativeMenu =
+      '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-animate-dropdown], [data-animate-dropdown-item]';
+    state.nativeMenu = nativeMenu;
+    state.deferredChanges = [];
+    state.menuOpen = () =>
+      Date.now() < (state.menuOpeningUntil || 0) ||
+      [...document.querySelectorAll<HTMLElement>(nativeMenu)].some(
+        node =>
+          node.getClientRects().length > 0 &&
+          getComputedStyle(node).visibility !== 'hidden' &&
+          !node.closest('[aria-hidden="true"]'),
+      );
+    const openingMenu = (event: Event) => {
+      const target = event.target as Element;
+      if (
+        !target?.closest?.(
+          '#main, [data-testid="conversation-panel-messages"]',
+        ) ||
+        !target.closest(
+          '.message-in, .message-out, [data-id^="true_"], [data-id^="false_"], [data-testid="msg-container"]',
+        )
+      )
+        return;
+      const arrow =
+        '[data-icon="down-context"], [data-icon="down-context-filled"], [data-testid="msg-menu"]';
+      if (
+        event.type !== 'contextmenu' &&
+        !target.closest(arrow) &&
+        !target.closest('button, [role="button"]')?.querySelector(arrow)
+      )
+        return;
+      // Allow React to create its lazy menu before any translation reflow.
+      // This listener observes the event; it never cancels native input.
+      state.menuOpeningUntil = Date.now() + 350;
+      clearTimeout(state.menuResumeTimer);
+      state.menuResumeTimer = setTimeout(() => {
+        if (page.__zlTranslation !== state || !state.ready) return;
+        state.dirty = true;
+        state.scheduleScan();
+      }, 360);
+    };
+    listen(window, 'pointerdown', openingMenu, true);
+    listen(window, 'contextmenu', openingMenu, true);
+
     // Emoji decorators can be IMG/contenteditable=false nodes. innerText alone
     // loses them, so read only message text and reconstruct emoji alt characters.
     state.readText = (root: Node): string => {
-      const metadata =
-        '[data-zl-translation], [data-zl-translation-text], [data-zl-retranslate], [data-zl-translate], script, style, button, [data-testid*="quoted"], [data-testid*="link-preview"], [data-testid="msg-author"], [data-testid="msg-sender"], [data-testid="sender-name"], [data-testid="author"], [data-testid="msg-meta"], [data-testid="msg-time"], [data-testid="msg-info"], [data-testid="msg-status"], [data-icon^="msg-check"], [data-icon="msg-dblcheck"], time, blockquote';
+      const metadata = `${nativeMenu}, [data-zl-translation], [data-zl-translation-text], [data-zl-retranslate], [data-zl-translate], script, style, button, [data-testid*="quoted"], [data-testid*="link-preview"], [data-testid="msg-author"], [data-testid="msg-sender"], [data-testid="sender-name"], [data-testid="author"], [data-testid="msg-meta"], [data-testid="msg-time"], [data-testid="msg-info"], [data-testid="msg-status"], [data-icon^="msg-check"], [data-icon="msg-dblcheck"], time, blockquote`;
       const excluded = (element: Element) => {
         if (element.matches(metadata)) return true;
         const text = (element.textContent || '').trim();
@@ -181,7 +228,7 @@ export function translationTick(
       '.selectable-text, [data-testid="msg-text"], [data-testid="selectable-text"], [data-lexical-text="true"]';
     const groupInformation =
       '[data-testid="group-info-card"], [data-testid="group-description"], [data-testid="group-description-card"], [data-testid="group-intro"], [data-testid="group-welcome"]';
-    const incomingExcluded = `footer, header, [contenteditable="true"], [data-zl-translation], [data-zl-translation-text], [data-zl-translate], [data-zl-retranslate], [data-testid*="quoted"], [data-testid*="link-preview"], blockquote, [data-testid="msg-author"], [data-testid="msg-sender"], [data-testid="sender-name"], [data-testid="author"], ${groupInformation}`;
+    const incomingExcluded = `${nativeMenu}, footer, header, [contenteditable="true"], [data-zl-translation], [data-zl-translation-text], [data-zl-translate], [data-zl-retranslate], [data-testid*="quoted"], [data-testid*="link-preview"], blockquote, [data-testid="msg-author"], [data-testid="msg-sender"], [data-testid="sender-name"], [data-testid="author"], ${groupInformation}`;
     state.messageBubble = (node: HTMLElement): HTMLElement => {
       let keyed = node.closest<HTMLElement>(nativeMessage);
       if (keyed) {
@@ -695,7 +742,15 @@ export function translationTick(
 
     // Adjust only for our own added/removed translation height. Never force a
     // chat to the bottom if WhatsApp/user has selected an unread/history anchor.
-    state.withScroll = (node: Element | null, mutate: () => void) => {
+    state.withScroll = (
+      node: Element | null,
+      mutate: () => void,
+      deferForMenu = true,
+    ) => {
+      if (deferForMenu && state.config.incoming && state.menuOpen()) {
+        state.deferredChanges.push({ node, mutate, chat: state.chatKey() });
+        return;
+      }
       let scroller = node?.parentElement;
       while (
         scroller &&
@@ -786,6 +841,7 @@ export function translationTick(
       });
     };
     state.cancelPending = () => {
+      state.deferredChanges = [];
       for (const job of state.pending.values()) {
         const current = job.record;
         if (job.direction === 'incoming' && current?.status === 'pending') {
@@ -1169,7 +1225,7 @@ export function translationTick(
     state.ready = true;
   }
   const state = page.__zlTranslation;
-  state.expireIncoming();
+  if (!state.menuOpen()) state.expireIncoming();
   if (
     JSON.stringify({ ...state.config, textColor: config.textColor }) !==
     JSON.stringify(config)
@@ -1180,10 +1236,13 @@ export function translationTick(
     if (state.signature !== state.receiveKey(config) || !config.incoming) {
       state.incoming = new WeakMap();
       state.incomingByBubble = new WeakMap();
-      state.withScroll(document.querySelector('[data-zl-translation]'), () =>
-        document
-          .querySelectorAll('[data-zl-translation]')
-          .forEach(n => n.remove()),
+      state.withScroll(
+        document.querySelector('[data-zl-translation]'),
+        () =>
+          document
+            .querySelectorAll('[data-zl-translation]')
+            .forEach(n => n.remove()),
+        false,
       );
     }
     if (config.preview && (!state.config.preview || !state.config.incoming))
@@ -1194,6 +1253,12 @@ export function translationTick(
     state.notice('');
   }
   state.config = config;
+  if (!state.menuOpen()) {
+    const deferred = state.deferredChanges.splice(0);
+    for (const change of deferred)
+      if (change.node?.isConnected && change.chat === state.chatKey())
+        state.withScroll(change.node, change.mutate);
+  }
   state.positionNotice?.();
   const textColor =
     config.textColor && CSS.supports('color', config.textColor)
@@ -1212,6 +1277,7 @@ export function translationTick(
   }
   const scan =
     config.incoming &&
+    !state.menuOpen() &&
     (state.dirty ||
       (state.autoDeferred && Date.now() >= state.settleUntil) ||
       Date.now() - state.lastScan > 1500);
@@ -1229,7 +1295,7 @@ export function translationTick(
       )) {
         if (
           !body.closest(
-            'footer, header, [contenteditable="true"], [data-zl-translation]',
+            `${state.nativeMenu}, footer, header, [contenteditable="true"], [data-zl-translation]`,
           )
         )
           bodies.add(body);
@@ -1263,7 +1329,7 @@ export function translationTick(
             (node.matches('[dir="auto"]') &&
               !!node.closest('[data-pre-plain-text]'))) &&
           !node.closest(
-            'footer, header, [contenteditable="true"], [data-zl-translation], [data-testid*="quoted"], [data-testid*="link-preview"], blockquote',
+            `${state.nativeMenu}, footer, header, [contenteditable="true"], [data-zl-translation], [data-testid*="quoted"], [data-testid*="link-preview"], blockquote`,
           ),
       );
       if (!candidate) continue;
