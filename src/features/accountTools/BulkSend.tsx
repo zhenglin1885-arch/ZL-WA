@@ -13,6 +13,7 @@ import {
 import type { RealStores } from '../../stores';
 import type { Recipient, BulkSpec, BulkMedia, BulkMessageType } from './config';
 import { listRecipients } from './guest';
+import { listWritableRecipients } from './writableRecipients';
 import { listBulkContacts } from './bulkGuest';
 import { ensureBulkLibrary, getBulkQueue } from './bulkRuntime';
 import { validateBulkSpec } from './BulkQueue';
@@ -246,21 +247,36 @@ const BulkSend = observer(
           accounts.map(async id => {
             const service = online.find(s => s.id === id);
             if (!service?.webview) throw new Error('账号已离线，请重新选择');
-            if (source === 'contact') await ensureBulkLibrary(service.webview);
-            const fn = source === 'contact' ? listBulkContacts : listRecipients;
-            const items = await service.webview.executeJavaScript(
-              `(${fn.toString()})(${source === 'contact' ? '' : 'true'})`,
+            await ensureBulkLibrary(service.webview);
+            const result = await service.webview.executeJavaScript(
+              source === 'contact'
+                ? `(${listBulkContacts.toString()})()`
+                : `(${listWritableRecipients.toString()})(${JSON.stringify(service.accountSnapshot.ownerId)},${listRecipients.toString()})`,
             );
-            return items.map(r => ({
-              ...r,
-              accountId: id,
-              ...(replyMode
-                ? { ownerId: service.accountSnapshot.ownerId }
-                : {}),
-            }));
+            const items = source === 'contact' ? result : result.recipients;
+            return {
+              unconfirmed: source === 'contact' ? 0 : result.unconfirmedGroups,
+              items: items.map(r => ({
+                ...r,
+                accountId: id,
+                ...(replyMode
+                  ? { ownerId: service.accountSnapshot.ownerId }
+                  : {}),
+              })),
+            };
           }),
         );
-        if (generation.current === current) setRecipients(results.flat());
+        if (generation.current === current) {
+          setRecipients(results.flatMap(result => result.items));
+          const unconfirmed = results.reduce(
+            (sum, result) => sum + result.unconfirmed,
+            0,
+          );
+          if (unconfirmed)
+            setNotice(
+              `${unconfirmed} 个群的发言权限未确认，暂未列出，请稍后重新读取`,
+            );
+        }
       } catch (error) {
         if (generation.current === current) setNotice(String(error));
       } finally {
