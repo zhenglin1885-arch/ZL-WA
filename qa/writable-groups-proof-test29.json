@@ -1,0 +1,16 @@
+{
+  "sourceBase": "720a710be6ed031703d65b2b5c386a25f4bc070a",
+  "passed": true,
+  "realAccountVerified": false,
+  "mode": "compiled serialized adapter with synthetic account contexts; packaged adapter verification required before publishing",
+  "adapter": {
+    "passed": true,
+    "commit": null,
+    "packagedAdapter": false,
+    "accountsIsolated": true,
+    "adminClosedGroupsIncluded": true,
+    "memberClosedGroupsExcluded": true,
+    "readOnlyGroupsExcluded": true,
+    "noMessagesSent": true
+  }
+}
