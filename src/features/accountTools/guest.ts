@@ -2195,7 +2195,7 @@ export function translationDiagnostics() {
 }
 
 export function listRecipients(
-  openGroupsOnly = false,
+  writableGroupsOnly = false,
 ): Omit<Recipient, 'accountId'>[] {
   if (globalThis.location.hostname !== 'web.whatsapp.com')
     throw new Error('当前会话不是 WhatsApp');
@@ -2204,15 +2204,80 @@ export function listRecipients(
   const chats = collection?.getModelsArray?.() ?? collection?.models;
   if (!Array.isArray(chats))
     throw new Error('聊天列表尚未就绪，或 WhatsApp 网页接口已变化');
+  // eslint-disable-next-line unicorn/consistent-function-scoping -- Serialized into the isolated account page with this adapter.
+  const idOf = (value: any): string => {
+    const id =
+      typeof value === 'string'
+        ? value
+        : value?._serialized || value?.toString?.();
+    return typeof id === 'string' && id !== '[object Object]'
+      ? id.replace(/:\d+@/, '@')
+      : '';
+  };
+  // Read only this page's native participant collection. Do not initialize
+  // an SDK, fetch other accounts or share administrator state between pages.
+  const canSpeak = (chat: any): boolean => {
+    const metadata = chat.groupMetadata;
+    const participants = metadata?.participants;
+    try {
+      if (participants?.iAmMember?.() === false) return false;
+    } catch {
+      // An unavailable membership accessor does not imply administrator access.
+    }
+    if (metadata?.announce === false) return true;
+    for (const method of ['iAmAdmin', 'iAmSuperAdmin']) {
+      try {
+        if (participants?.[method]?.() === true) return true;
+      } catch {
+        // Fall back to the current user's own participant, never other admins.
+      }
+    }
+    // Newer native collections can expose rows before their admin accessors.
+    // Match both phone and LID identities, including device-qualified WIDs.
+    const ownIds = new Set<string>();
+    let prefs: any;
+    try {
+      prefs = page.require?.('WAWebUserPrefsMeUser');
+    } catch {
+      /* Optional native export. */
+    }
+    for (const read of [
+      () => prefs?.getMaybeMePnUser?.(),
+      () => prefs?.getMaybeMeLidUser?.(),
+    ]) {
+      try {
+        const id = idOf(read());
+        if (id) ownIds.add(id);
+      } catch {
+        /* Identity not ready. */
+      }
+    }
+    try {
+      const rows =
+        participants?.getModelsArray?.() ??
+        participants?.models ??
+        (Array.isArray(participants) ? participants : []);
+      return (
+        Array.isArray(rows) &&
+        rows.some(
+          participant =>
+            ownIds.has(idOf(participant?.id)) &&
+            (participant.isAdmin === true || participant.isSuperAdmin === true),
+        )
+      );
+    } catch {
+      // Incomplete group metadata must not prevent other writable groups
+      // from being listed, or silently grant an unknown account permission.
+      return false;
+    }
+  };
   return chats
     .filter(
       c =>
         c.id &&
         !c.isReadOnly &&
         !c.isPSA &&
-        (!openGroupsOnly ||
-          c.id.server !== 'g.us' ||
-          c.groupMetadata?.announce === false) &&
+        (!writableGroupsOnly || c.id.server !== 'g.us' || canSpeak(c)) &&
         ['g.us', 'c.us', 'lid'].includes(c.id.server),
     )
     .map(c => ({

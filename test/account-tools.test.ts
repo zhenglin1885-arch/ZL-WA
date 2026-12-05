@@ -191,7 +191,7 @@ describe('WhatsApp recipient/send adapter (synthetic modules, no real messages)'
     chat.isReadOnly = true;
     expect(listRecipients()).toEqual([]);
   });
-  it('limits bulk groups to confirmed all-member speaking while preserving other recipient reads', () => {
+  it('includes open groups and preserves private, archived and unrestricted recipient reads', () => {
     const group = (id: string, announce?: boolean) => ({
       id: { _serialized: `${id}@g.us`, server: 'g.us', user: id },
       name: id,
@@ -227,6 +227,106 @@ describe('WhatsApp recipient/send adapter (synthetic modules, no real messages)'
       'private@lid',
       'archived@g.us',
     ]);
+  });
+  it('includes closed groups only for the current account administrator, with fresh permissions on every read', () => {
+    let admin = false;
+    const group = {
+      id: { _serialized: 'closed@g.us', server: 'g.us', user: 'closed' },
+      name: 'closed',
+      groupMetadata: {
+        announce: true,
+        participants: { iAmMember: () => true, iAmAdmin: () => admin },
+      },
+    };
+    modules.WAWebCollections.Chat.getModelsArray = () => [group];
+    expect(listRecipients(true)).toEqual([]);
+    admin = true;
+    expect(listRecipients(true).map(row => row.id)).toEqual(['closed@g.us']);
+    admin = false;
+    expect(listRecipients(true)).toEqual([]);
+    expect(listRecipients(false)).toHaveLength(1);
+  });
+  it('matches only the current phone/LID participant and does not borrow another account administrator role', () => {
+    let me = '11111@c.us';
+    let lid = '22222@lid';
+    modules.WAWebUserPrefsMeUser = {
+      getMaybeMePnUser: () => ({ _serialized: me }),
+      getMaybeMeLidUser: () => ({ _serialized: lid }),
+    };
+    const group = {
+      id: { _serialized: 'closed@g.us', server: 'g.us', user: 'closed' },
+      name: 'closed',
+      archive: true,
+      groupMetadata: {
+        announce: true,
+        participants: {
+          models: [
+            { id: { _serialized: '22222:4@lid' }, isAdmin: true },
+            { id: { _serialized: '33333@c.us' }, isAdmin: false },
+          ],
+        },
+      },
+    };
+    modules.WAWebCollections.Chat.getModelsArray = () => [group];
+    expect(listRecipients(true)).toEqual([
+      expect.objectContaining({ id: 'closed@g.us', archived: true }),
+    ]);
+    me = '33333@c.us';
+    lid = '44444@lid';
+    expect(listRecipients(true)).toEqual([]);
+    me = '11111@c.us';
+    lid = '22222@lid';
+    expect(listRecipients(true)).toHaveLength(1);
+  });
+  it('supports group creators while excluding read-only and departed accounts even when marked administrator', () => {
+    const participants = { iAmSuperAdmin: () => true, iAmMember: () => true };
+    const group: any = {
+      id: { _serialized: 'closed@g.us', server: 'g.us', user: 'closed' },
+      name: 'closed',
+      groupMetadata: { announce: true, participants },
+    };
+    modules.WAWebCollections.Chat.getModelsArray = () => [group];
+    expect(listRecipients(true)).toHaveLength(1);
+    group.isReadOnly = true;
+    expect(listRecipients(true)).toEqual([]);
+    group.isReadOnly = false;
+    participants.iAmMember = () => false;
+    expect(listRecipients(true)).toEqual([]);
+    group.groupMetadata.announce = false;
+    expect(listRecipients(true)).toEqual([]);
+  });
+  it('does not treat failed or asynchronous role probes as confirmed administrator access', () => {
+    const group = {
+      id: { _serialized: 'closed@g.us', server: 'g.us', user: 'closed' },
+      name: 'closed',
+      groupMetadata: {
+        announce: true,
+        participants: {
+          iAmAdmin: () => {
+            throw new Error('not ready');
+          },
+          iAmSuperAdmin: () => Promise.resolve(true),
+          models: [{ id: 'another@c.us', isAdmin: true }],
+        },
+      },
+    };
+    modules.WAWebCollections.Chat.getModelsArray = () => [group];
+    expect(listRecipients(true)).toEqual([]);
+  });
+  it('keeps confirmed administrators when announcement metadata is incomplete and isolates broken collections', () => {
+    const group = (id: string, participants: any) => ({
+      id: { _serialized: `${id}@g.us`, server: 'g.us', user: id },
+      name: id,
+      groupMetadata: { participants },
+    });
+    const allowed = group('admin', { iAmAdmin: () => true });
+    const unknown = group('unknown', {
+      getModelsArray: () => {
+        throw new Error('incomplete');
+      },
+    });
+    modules.WAWebCollections.Chat.getModelsArray = () => [unknown, allowed];
+    expect(listRecipients(true).map(row => row.id)).toEqual(['admin@g.us']);
   });
   it('keeps native message IDs when MsgKey exposes toString instead of _serialized', async () => {
     modules.WAWebMsgKey = Object.assign(
