@@ -1,8 +1,8 @@
-name: Windows account writable groups test29
+name: Windows account writable groups test30
 'on':
   push:
     branches:
-    - build/writable-groups-test29
+    - build/writable-groups-test30
   workflow_dispatch: null
 permissions:
   contents: read
@@ -15,18 +15,18 @@ jobs:
     env:
       CI: true
       CSC_IDENTITY_AUTO_DISCOVERY: false
-      ZL_SOURCE_BASE: 720a710be6ed031703d65b2b5c386a25f4bc070a
+      ZL_SOURCE_BASE: 058fc0847cacea6afea3317451fc0ea0ae30f9e5
       FORCE_COLOR: '0'
     steps:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
         fetch-depth: 0
-    - name: Verify frozen test29 application sources
+    - name: Verify frozen test30 application sources
       shell: pwsh
       run: 'git diff --exit-code $env:ZL_SOURCE_BASE HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
 
-        if ($LASTEXITCODE -ne 0) { throw ''Application source changed after the approved UI adjustments'' }
+        if ($LASTEXITCODE -ne 0) { throw ''Application source changed after the tested group permission fix'' }
 
         '
     - uses: actions/setup-node@v4
@@ -50,7 +50,7 @@ jobs:
         '
     - name: Check types and tests
       shell: pwsh
-      run: "pnpm typecheck *> typecheck.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content typecheck.log -Tail 100\n  exit 1\n}\npnpm lint *> lint.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content lint.log -Tail 100\n  exit 1\n}\npnpm test --runInBand --coverage=false *> tests.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content tests.log -Tail 150\n  exit 1\n}\nGet-Content tests.log -Tail 8\n$text = Get-Content tests.log -Raw\nif ($text -notmatch 'Tests:\\s+2 skipped,\\s+1025 passed,\\s+1027 total') { throw 'Unexpected test counts' }\nif ($text -notmatch 'Test Suites:\\s+90 passed,\\s+90 total') { throw 'Unexpected test suite counts' }\n$report = @{\n  commit = $env:GITHUB_SHA\n  platform = 'win32'\n  sourceBase = $env:ZL_SOURCE_BASE\n  typecheck = $true\n  lint = @{ errors = 0; warnings = 0 }\n  unitTests = @{ passed = 1025; skipped = 2; total = 1027; suitesPassed = 90 }\n}\n$report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding utf8\n"
+      run: "pnpm typecheck *> typecheck.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content typecheck.log -Tail 100\n  exit 1\n}\npnpm lint *> lint.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content lint.log -Tail 100\n  exit 1\n}\npnpm test --runInBand --coverage=false *> tests.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content tests.log -Tail 150\n  exit 1\n}\nGet-Content tests.log -Tail 8\n$text = Get-Content tests.log -Raw\nif ($text -notmatch 'Tests:\\s+2 skipped,\\s+1033 passed,\\s+1035 total') { throw 'Unexpected test counts' }\nif ($text -notmatch 'Test Suites:\\s+91 passed,\\s+91 total') { throw 'Unexpected test suite counts' }\n$report = @{\n  commit = $env:GITHUB_SHA\n  platform = 'win32'\n  sourceBase = $env:ZL_SOURCE_BASE\n  typecheck = $true\n  lint = @{ errors = 0; warnings = 0 }\n  unitTests = @{ passed = 1033; skipped = 2; total = 1035; suitesPassed = 91 }\n}\n$report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding utf8\n"
     - name: Prepare the production NSIS compiler and plugins
       shell: powershell
       run: "$ErrorActionPreference = 'Stop'\n$root = Join-Path $env:RUNNER_TEMP 'zl-nsis'\nNew-Item -ItemType Directory -Path $root | Out-Null\nforeach ($item in @('nsis-3.0.4.1', 'nsis-resources-3.4.1')) {\n  $file = Join-Path $root ($item + '.7z')\n  Invoke-WebRequest -UseBasicParsing \"https://github.com/electron-userland/electron-builder-binaries/releases/download/$item/$item.7z\" -OutFile $file\n  & 'C:\\Program Files\\7-Zip\\7z.exe' x $file \"-o$root\\$item\" -y | Out-Null\n  if ($LASTEXITCODE -ne 0) { throw 'NSIS extraction failed' }\n}\n\"ZL_NSIS_HOME=$root\\nsis-3.0.4.1\" | Out-File $env:GITHUB_ENV -Append -Encoding utf8\n\"ZL_NSIS_RESOURCES=$root\\nsis-resources-3.4.1\" | Out-File $env:GITHUB_ENV -Append -Encoding utf8\n"
@@ -68,7 +68,7 @@ jobs:
       run: node scripts/verify-whatsapp-library.cjs out/win-unpacked/resources/app.asar
     - name: Verify account speaking permissions in packaged adapter
       shell: pwsh
-      run: "node qa/writable-groups-check-test29.cjs out/win-unpacked/resources/app.asar > out/windows-writable-groups-verification.json\nif ($LASTEXITCODE -ne 0) {\n  Get-Content out/windows-writable-groups-verification.json\n  exit 1\n}\nGet-Content out/windows-writable-groups-verification.json\n"
+      run: "node qa/writable-groups-check-test30.cjs out/win-unpacked/resources/app.asar > out/windows-writable-groups-verification.json\nif ($LASTEXITCODE -ne 0) {\n  Get-Content out/windows-writable-groups-verification.json\n  exit 1\n}\nGet-Content out/windows-writable-groups-verification.json\n"
     - name: Verify packaged Windows startup and resume reload
       shell: pwsh
       run: "node scripts/verify-windows-package.mjs out/win-unpacked/ZL-WA.exe *> startup-test.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content startup-test.log -Tail 80\n  exit 1\n}\nGet-Content startup-test.log\n"
@@ -85,7 +85,7 @@ jobs:
         '
     - uses: actions/upload-artifact@v4
       with:
-        name: ZL-WA-7.3.10-test29-Windows-x64
+        name: ZL-WA-7.3.10-test30-Windows-x64
         path: release-upload/*
         if-no-files-found: error
   publish:
@@ -105,40 +105,40 @@ jobs:
     - name: Verify exact tested source and local evidence
       run: 'set -euo pipefail
 
-        git diff --exit-code 720a710be6ed031703d65b2b5c386a25f4bc070a HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
+        git diff --exit-code 058fc0847cacea6afea3317451fc0ea0ae30f9e5 HEAD -- src scripts test build-helpers esbuild.mjs package.json pnpm-lock.yaml .eslintrc.js
 
         python3 - <<''VERIFY''
 
         import json,pathlib,subprocess,hashlib
 
-        r=json.load(open(''qa/writable-groups-test29.json''))
+        r=json.load(open(''qa/writable-groups-test30.json''))
 
-        assert r[''sourceBase'']==''720a710be6ed031703d65b2b5c386a25f4bc070a'' and r[''version'']==''7.3.10''
+        assert r[''sourceBase'']==''058fc0847cacea6afea3317451fc0ea0ae30f9e5'' and r[''version'']==''7.3.10''
 
         assert set(subprocess.check_output([''git'',''diff'',''--name-only'',r[''sourceBase''],''HEAD''],text=True).splitlines())==set(r[''packagingFiles''])
 
         for p,h in r[''packagingHashes''].items():assert hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h,p
 
-        proof=json.load(open(''qa/writable-groups-proof-test29.json''))
+        proof=json.load(open(''qa/writable-groups-proof-test30.json''))
 
         assert proof[''sourceBase'']==r[''sourceBase''] and proof[''passed''] and not proof[''realAccountVerified'']
 
-        for key in [''accountsIsolated'',''adminClosedGroupsIncluded'',''memberClosedGroupsExcluded'',''readOnlyGroupsExcluded'',''noMessagesSent'']:assert proof[''adapter''][key]
+        for key in [''accountsIsolated'',''adminClosedGroupsIncluded'',''memberClosedGroupsExcluded'',''staleReadOnlyAdminGroupsIncluded'',''missingChatGroupsIncluded'',''privateChatsPreserved'',''noMessagesSent'']:assert proof[''adapter''][key]
 
         VERIFY
 
         '
     - uses: actions/download-artifact@v4
       with:
-        name: ZL-WA-7.3.10-test29-Windows-x64
+        name: ZL-WA-7.3.10-test30-Windows-x64
         path: release-assets
     - name: Validate native Windows results and hash downloads
-      run: "python3 - <<'VERIFY'\nimport pathlib,json,hashlib,os,shutil\nroot=pathlib.Path('release-assets');commit=os.environ['GITHUB_SHA']\nquality=json.loads((root/'windows-quality-verification.json').read_text(encoding='utf-8-sig'))\nassert quality['commit']==commit and quality['typecheck'] and quality['lint']=={'errors':0,'warnings':0}\nassert quality['unitTests']=={'passed':1025,'skipped':2,'total':1027,'suitesPassed':90}\ngroups=json.loads((root/'windows-writable-groups-verification.json').read_text(encoding='utf-8-sig'))\nassert groups['commit']==commit and groups['passed'] and groups['packagedAdapter']\nfor key in ['accountsIsolated','adminClosedGroupsIncluded','memberClosedGroupsExcluded','readOnlyGroupsExcluded','noMessagesSent']:assert groups[key]\nstartup=json.loads((root/'windows-startup-verification.json').read_text(encoding='utf-8-sig'))\nassert startup['commit']==commit and startup['version']=='7.3.10' and startup['nativePackagedStartup'] and startup['mainProcessResumeReload']\n\
-        assert startup['messageMenuTranslation']['currentTranslationImmediate'] and startup['messageMenuTranslation']['otherMessageTranslationImmediate'] and startup['messageMenuTranslation']['nativeMenuMutations']==0\nassert startup['reactionVideo']['mp4VideoMatched'] and startup['reactionVideo']['sameCoverDifferentMiddleRejected'] and startup['reactionVideo']['noRealMessagesSent']\nassert startup['tools']['dialogsAndThemesVerified'] and startup['tools']['uncaughtRendererErrors']==0 and len(startup['tools']['cases'])==12\nnative=json.loads((root/'windows-login-diagnostics-verification.json').read_text(encoding='utf-8-sig'))\nassert native['commit']==commit and native['compiledGuestVerified'] and native['browserApisUnchanged'] and native['registrationStages']==12\nexpected={'ZL-WA-win-AutoSetup-7.3.10-x64.exe','ZL-WA-win-Portable-7.3.10-x64.exe'}\nassert {p.name for p in root.glob('*.exe')}==expected\nfor name in expected:\n p=root/name;assert p.stat().st_size>1000000 and p.open('rb').read(2)==b'MZ';p.rename(root/name.replace('7.3.10-x64','7.3.10-test29-x64'))\n\
-        for source,target in [('qa/writable-groups-test29.json','QA-summary.json'),('qa/writable-groups-proof-test29.json','local-proof.json'),('docs/WRITABLE-GROUPS-TEST29.md','README-test29.md')]:shutil.copyfile(source,root/target)\n(root/'SHA256SUMS.txt').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\\n' for p in sorted(root.iterdir()) if p.is_file()))\nVERIFY\n"
-    - name: Publish separate Windows test29 prerelease
+      run: "python3 - <<'VERIFY'\nimport pathlib,json,hashlib,os,shutil\nroot=pathlib.Path('release-assets');commit=os.environ['GITHUB_SHA']\nquality=json.loads((root/'windows-quality-verification.json').read_text(encoding='utf-8-sig'))\nassert quality['commit']==commit and quality['typecheck'] and quality['lint']=={'errors':0,'warnings':0}\nassert quality['unitTests']=={'passed':1033,'skipped':2,'total':1035,'suitesPassed':91}\ngroups=json.loads((root/'windows-writable-groups-verification.json').read_text(encoding='utf-8-sig'))\nassert groups['commit']==commit and groups['passed'] and groups['packagedAdapter']\nfor key in ['accountsIsolated','adminClosedGroupsIncluded','memberClosedGroupsExcluded','staleReadOnlyAdminGroupsIncluded','missingChatGroupsIncluded','privateChatsPreserved','noMessagesSent']:assert groups[key]\nstartup=json.loads((root/'windows-startup-verification.json').read_text(encoding='utf-8-sig'))\nassert startup['commit']==commit and startup['version']=='7.3.10' and startup['nativePackagedStartup'] and startup['mainProcessResumeReload']\n\
+        assert startup['messageMenuTranslation']['currentTranslationImmediate'] and startup['messageMenuTranslation']['otherMessageTranslationImmediate'] and startup['messageMenuTranslation']['nativeMenuMutations']==0\nassert startup['reactionVideo']['mp4VideoMatched'] and startup['reactionVideo']['sameCoverDifferentMiddleRejected'] and startup['reactionVideo']['noRealMessagesSent']\nassert startup['tools']['dialogsAndThemesVerified'] and startup['tools']['uncaughtRendererErrors']==0 and len(startup['tools']['cases'])==12\nnative=json.loads((root/'windows-login-diagnostics-verification.json').read_text(encoding='utf-8-sig'))\nassert native['commit']==commit and native['compiledGuestVerified'] and native['browserApisUnchanged'] and native['registrationStages']==12\nexpected={'ZL-WA-win-AutoSetup-7.3.10-x64.exe','ZL-WA-win-Portable-7.3.10-x64.exe'}\nassert {p.name for p in root.glob('*.exe')}==expected\nfor name in expected:\n p=root/name;assert p.stat().st_size>1000000 and p.open('rb').read(2)==b'MZ';p.rename(root/name.replace('7.3.10-x64','7.3.10-test30-x64'))\n\
+        for source,target in [('qa/writable-groups-test30.json','QA-summary.json'),('qa/writable-groups-proof-test30.json','local-proof.json'),('docs/WRITABLE-GROUPS-TEST30.md','README-test30.md')]:shutil.copyfile(source,root/target)\n(root/'SHA256SUMS.txt').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\\n' for p in sorted(root.iterdir()) if p.is_file()))\nVERIFY\n"
+    - name: Publish separate Windows test30 prerelease
       run: 'set -euo pipefail
 
-        gh release create test-7.3.10-writable-groups-29 release-assets/* --target "$GITHUB_SHA" --prerelease --latest=false --title ''ZL-WA 7.3.10 Windows 按账号发言权限筛选 test29'' --notes-file docs/WRITABLE-GROUPS-TEST29.md
+        gh release create test-7.3.10-writable-groups-30 release-assets/* --target "$GITHUB_SHA" --prerelease --latest=false --title ''ZL-WA 7.3.10 Windows 按账号发言权限筛选 test30'' --notes-file docs/WRITABLE-GROUPS-TEST30.md
 
         '

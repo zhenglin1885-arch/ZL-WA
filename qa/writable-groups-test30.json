@@ -1,0 +1,29 @@
+{
+  "version": "7.3.10",
+  "sourceBase": "058fc0847cacea6afea3317451fc0ea0ae30f9e5",
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "unitTests": {
+    "passed": 1033,
+    "skipped": 2,
+    "total": 1035,
+    "suitesPassed": 91
+  },
+  "realAccountVerified": false,
+  "packagingFiles": [
+    ".github/workflows/windows-neutral-ui-test25.yml",
+    "docs/WRITABLE-GROUPS-TEST30.md",
+    "qa/writable-groups-check-test30.cjs",
+    "qa/writable-groups-test30.json",
+    "qa/writable-groups-proof-test30.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-neutral-ui-test25.yml": "1c3c83b58d02ff07a2c3888364be51d7e84a463b348b1327c66a8777491c6a63",
+    "docs/WRITABLE-GROUPS-TEST30.md": "c83806d0359e50c87b06e498f1d99885f659f2706002969d23671ba956627ddf",
+    "qa/writable-groups-check-test30.cjs": "3b0c7088fdfc2567cd190ea5c0593b92d48fa681c5411f8cfd66eb3b9f17d797",
+    "qa/writable-groups-proof-test30.json": "28568905c399538b4cfef2f7f8da7aa641855060b79eafc8d1da5c0d1979012a"
+  }
+}

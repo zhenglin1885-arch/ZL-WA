@@ -1,0 +1,21 @@
+{
+  "sourceBase": "058fc0847cacea6afea3317451fc0ea0ae30f9e5",
+  "passed": true,
+  "realAccountVerified": false,
+  "mode": "compiled serialized adapter with 6 open groups plus 5 closed administrator groups; stale read-only and missing-chat cache contexts; actual packaged adapter verification required before publishing",
+  "adapter": {
+    "passed": true,
+    "commit": null,
+    "packagedAdapter": false,
+    "accountsIsolated": true,
+    "adminClosedGroupsIncluded": true,
+    "memberClosedGroupsExcluded": true,
+    "staleReadOnlyAdminGroupsIncluded": true,
+    "missingChatGroupsIncluded": true,
+    "privateChatsPreserved": true,
+    "scenarios": 4,
+    "administratorGroupCount": 11,
+    "memberGroupCount": 6,
+    "noMessagesSent": true
+  }
+}
