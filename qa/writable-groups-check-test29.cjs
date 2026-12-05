@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
+const { join } = require('node:path');
 
 const archive = process.argv[2];
 let source;
@@ -10,7 +11,7 @@ if (archive?.endsWith('.asar')) {
   const builderRequire = createRequire(require.resolve('electron-builder'));
   const appRequire = createRequire(builderRequire.resolve('app-builder-lib'));
   source = appRequire('@electron/asar')
-    .extractFile(archive, 'features/accountTools/guest.js')
+    .extractFile(archive, join('features', 'accountTools', 'guest.js'))
     .toString('utf8');
 } else source = readFileSync('build/features/accountTools/guest.js', 'utf8');
 const compiled = { module: { exports: {} } };
