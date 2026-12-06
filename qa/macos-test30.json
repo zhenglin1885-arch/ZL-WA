@@ -1,0 +1,35 @@
+{
+  "version": "7.3.10",
+  "sourceBase": "058fc0847cacea6afea3317451fc0ea0ae30f9e5",
+  "windowsTest30Commit": "34c3de60e0193a623c5516baa1dc31fa8a458d18",
+  "applicationSourcesUnchanged": true,
+  "realAccountVerified": false,
+  "requiredQuality": {
+    "typecheck": true,
+    "lint": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "unitTests": {
+      "passed": 1033,
+      "skipped": 2,
+      "total": 1035,
+      "suitesPassed": 91
+    }
+  },
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "packagingFiles": [
+    ".github/workflows/release-7.3.10.yml",
+    "docs/MACOS-TEST30.md",
+    "qa/verify-macos-test30.mjs",
+    "qa/macos-test30.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/release-7.3.10.yml": "cda55309f37f560c0182ea1cbbd38e9577641fe7be42c3f6e23fa2583ff6c76d",
+    "docs/MACOS-TEST30.md": "4297cb39055deb4305134805fdeff3d0368df4b3508cbc719a2296b8e3e28741",
+    "qa/verify-macos-test30.mjs": "2dc3c5cc22e97a3cc07d3721c103af2a8315e28052968c6439bb4e3ecee2fe16"
+  }
+}
