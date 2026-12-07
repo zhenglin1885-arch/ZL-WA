@@ -195,3 +195,70 @@ it('does not mistake a selected DOM row for a resolved contact or leak unexpecte
     /private-chat|private-identity|private-stage/,
   );
 });
+
+it('bounds and sanitizes retained send failures before exporting them ahead of event history', () => {
+  const result = run({
+    Debug: { VERSION: '2.3000.123456' },
+    WPP: { version: '4.7.1' },
+    __zlBulkSendDiagnostics: {
+      exception: {
+        at: Date.now(),
+        mode: 'bulk',
+        type: 'text',
+        errorName: 'PRIVATE_PHONE',
+        missingFunction: true,
+        stackFunctions: [
+          'prepareRawMessage',
+          ...Array.from({ length: 100 }, () => 'prepareRawMessage'),
+          'PRIVATE_URL',
+        ],
+        message: 'PRIVATE_CONTENT',
+        recipient: 'PRIVATE_CHAT',
+      },
+      unconfirmed: {
+        at: Date.now(),
+        mode: 'reply',
+        type: 'text',
+        ack: 0,
+        sendResult: 'ERROR_UNKNOWN',
+        sendResultPresent: true,
+        failureReason: 'unknown_error',
+        errorName: 'TypeError',
+        httpStatus: 429,
+      },
+    },
+  });
+  expect(result.bulkSend.lastException).toMatchObject({
+    errorName: null,
+    stackFunctions: ['prepareRawMessage'],
+    missingFunction: true,
+  });
+  expect(result.bulkSend.lastUnconfirmed).toMatchObject({
+    ack: 0,
+    sendResult: 'ERROR_UNKNOWN',
+    errorName: 'TypeError',
+    httpStatus: 429,
+  });
+  expect(JSON.stringify(result)).not.toMatch(/PRIVATE_/);
+  expect(Object.keys(result).indexOf('whatsappVersion')).toBeLessThan(
+    Object.keys(result).indexOf('nativeConnection'),
+  );
+  expect(Object.keys(result).indexOf('bulkSend')).toBeLessThan(
+    Object.keys(result).indexOf('nativeConnection'),
+  );
+});
+
+it('keeps state diagnostics usable when retained failure metadata has hostile getters', () => {
+  const bad = Object.defineProperty({}, 'at', {
+    get: () => {
+      throw new Error('private data');
+    },
+  });
+  const result = run({ __zlBulkSendDiagnostics: { exception: bad } });
+  expect(result.bulkSend).toEqual({
+    version: 1,
+    lastException: null,
+    lastUnconfirmed: null,
+  });
+  expect(result.browserOnline).toBe(true);
+});

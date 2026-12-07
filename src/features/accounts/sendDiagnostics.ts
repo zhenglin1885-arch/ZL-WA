@@ -298,8 +298,116 @@ export function readSendDiagnostics() {
     'ConstraintError',
     'TimeoutError',
   ];
+  const bulkFailure = (value: any) => {
+    if (!value || typeof value !== 'object') return null;
+    const names = [
+      'Error',
+      'TypeError',
+      'ReferenceError',
+      'RangeError',
+      'WPPError',
+      'InvalidStateError',
+      'NotAllowedError',
+      'OperationError',
+      'TimeoutError',
+      'AbortError',
+      'SecurityError',
+      'UnknownError',
+    ];
+    const statuses = [
+      'OK',
+      'success',
+      'ERROR_NETWORK',
+      'ERROR_EXPIRED',
+      'ERROR_CANCELLED',
+      'ERROR_UPLOAD',
+      'ERROR_UNKNOWN',
+    ];
+    const functions = [
+      'sendTextMessage',
+      'sendRawMessage',
+      'prepareRawMessage',
+      'generateMessageID',
+      'addAndSendMsgToChat',
+      'getMyUserLid',
+      'genMinimalLinkPreview',
+      'prepareLinkPreview',
+    ];
+    return {
+      at:
+        Number.isSafeInteger(value.at) && value.at > 0 && value.at <= Date.now()
+          ? value.at
+          : null,
+      mode: ['bulk', 'reply', 'compose'].includes(value.mode)
+        ? value.mode
+        : null,
+      type: [
+        'text',
+        'image',
+        'caption',
+        'video',
+        'audio',
+        'contact',
+        'document',
+      ].includes(value.type)
+        ? value.type
+        : null,
+      ack:
+        Number.isInteger(value.ack) && value.ack >= -7 && value.ack <= 8
+          ? value.ack
+          : null,
+      sendResult: statuses.includes(value.sendResult) ? value.sendResult : null,
+      sendResultPresent: bool(value.sendResultPresent),
+      errorName: names.includes(value.errorName) ? value.errorName : null,
+      httpStatus:
+        Number.isInteger(value.httpStatus) &&
+        value.httpStatus >= 100 &&
+        value.httpStatus <= 599
+          ? value.httpStatus
+          : null,
+      failureReason: ['unknown_error', 'network_error', 'timeout'].includes(
+        value.failureReason,
+      )
+        ? value.failureReason
+        : null,
+      missingFunction: bool(value.missingFunction),
+      databaseClosing: bool(value.databaseClosing),
+      stackFunctions: Array.isArray(value.stackFunctions)
+        ? functions.filter(name => value.stackFunctions.includes(name))
+        : [],
+    };
+  };
+  const bulk = read(() => page.__zlBulkSendDiagnostics);
   return {
     format: 6,
+    browserOnline: bool(read(() => navigator.onLine)),
+    socket: token(socket),
+    sdkReady: bool(read(() => wpp.isReady)),
+    sdkVersion: version(read(() => wpp.version)),
+    sdkLidCompatibility: bool(
+      read(() => {
+        const getter = wpp.conn.getMyUserLid;
+        if (typeof getter !== 'function') return null;
+        const source = Function.prototype.toString.call(getter);
+        return (
+          !source.includes('getMeLidUserOrThrow') ||
+          source.includes('ZL_LID_UNAVAILABLE')
+        );
+      }),
+    ),
+    whatsappVersion: version(read(() => page.Debug.VERSION)),
+    stream: { mode: token(stream?.mode), info: token(stream?.info) },
+    authenticated: bool(read(() => wpp.conn.isAuthenticated())),
+    registered: bool(read(() => wpp.conn.isRegistered())),
+    mainReady: bool(read(() => wpp.conn.isMainReady())),
+    mainLoaded: bool(read(() => wpp.conn.isMainLoaded())),
+    messageStoreReadable: Array.isArray(models),
+    outgoing,
+    bulkSend: {
+      version: 1,
+      lastException: read(() => bulkFailure(bulk?.exception)) || null,
+      lastUnconfirmed: read(() => bulkFailure(bulk?.unconfirmed)) || null,
+    },
     nativeConnection: {
       source: ['backend-event-bus', 'legacy-socket', 'unavailable'].includes(
         native?.source,
@@ -399,29 +507,6 @@ export function readSendDiagnostics() {
         read(() => Boolean(navigator.serviceWorker?.controller)),
       ),
     },
-    browserOnline: bool(read(() => navigator.onLine)),
-    socket: token(socket),
-    sdkReady: bool(read(() => wpp.isReady)),
-    sdkVersion: version(read(() => wpp.version)),
-    sdkLidCompatibility: bool(
-      read(() => {
-        const getter = wpp.conn.getMyUserLid;
-        if (typeof getter !== 'function') return null;
-        const source = Function.prototype.toString.call(getter);
-        return (
-          !source.includes('getMeLidUserOrThrow') ||
-          source.includes('ZL_LID_UNAVAILABLE')
-        );
-      }),
-    ),
-    whatsappVersion: version(read(() => page.Debug.VERSION)),
-    stream: { mode: token(stream?.mode), info: token(stream?.info) },
-    authenticated: bool(read(() => wpp.conn.isAuthenticated())),
-    registered: bool(read(() => wpp.conn.isRegistered())),
-    mainReady: bool(read(() => wpp.conn.isMainReady())),
-    mainLoaded: bool(read(() => wpp.conn.isMainLoaded())),
-    messageStoreReadable: Array.isArray(models),
-    outgoing,
     customers,
   };
 }

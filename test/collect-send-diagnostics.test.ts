@@ -1,4 +1,7 @@
-import { collectSendDiagnostics } from '../src/features/accounts/collectSendDiagnostics';
+import {
+  collectSendDiagnostics,
+  recordNativeConnection,
+} from '../src/features/accounts/collectSendDiagnostics';
 
 it('copies host failure details without executing an unreachable WhatsApp page or leaking provider text', async () => {
   const executeJavaScript = jest.fn();
@@ -184,4 +187,38 @@ it('does not keep a healthy SDK report when the final page verification fails', 
     reason: 'page-verification-failed',
   });
   expect(result.page.recoveryRecommended).toBe(false);
+});
+
+it('places current connection and receipt fields before large repeated history in copied diagnostics', async () => {
+  const connection = {
+    socket: 'CONNECTED',
+    sdkVersion: '4.7.1',
+    whatsappVersion: '2.3000.123456',
+    outgoing: { ackCodes: { '-1': 34 } },
+    nativeConnection: {
+      events: Array.from({ length: 64 }, () => ({
+        event: 'socket-state',
+        code: 'CONNECTED',
+        at: 1000,
+      })),
+    },
+  };
+  const view = { executeJavaScript: async () => connection };
+  for (let i = 0; i < 64; i += 1)
+    recordNativeConnection(view, { event: 'socket-state', code: 'CONNECTED' });
+  const result = await collectSendDiagnostics(
+    { isError: false, errorMessage: '', webview: view },
+    async () => ({ enabled: false, route: 'DIRECT' }),
+  );
+  const copied = JSON.stringify(
+    { runtime: { gitHashShort: 'fixture' }, ...result },
+    null,
+    2,
+  );
+  expect(copied.length).toBeGreaterThan(10_000);
+  expect(copied.slice(0, 1000)).toContain('"whatsappVersion": "2.3000.123456"');
+  expect(copied.slice(0, 1000)).toContain('"-1": 34');
+  expect(Object.keys(result).indexOf('connection')).toBeLessThan(
+    Object.keys(result).indexOf('page'),
+  );
 });

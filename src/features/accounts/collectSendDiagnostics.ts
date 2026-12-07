@@ -272,6 +272,15 @@ export async function collectSendDiagnostics(
     proxy: accountChanged
       ? { unavailable: true, reason: 'account-changed' }
       : proxy,
+    connection: accountChanged
+      ? { unavailable: true, reason: 'account-changed' }
+      : changed
+        ? { unavailable: true, reason: 'page-changed' }
+        : verificationFailed
+          ? { unavailable: true, reason: 'page-verification-failed' }
+          : contentFailed || surface?.state === 'covered-frame'
+            ? { unavailable: true, reason: surface!.state }
+            : connection,
     page: {
       present: Boolean(view),
       transitions:
@@ -297,14 +306,5 @@ export async function collectSendDiagnostics(
         !verificationFailed &&
         Boolean(surface?.recoveryRecommended),
     },
-    connection: accountChanged
-      ? { unavailable: true, reason: 'account-changed' }
-      : changed
-        ? { unavailable: true, reason: 'page-changed' }
-        : verificationFailed
-          ? { unavailable: true, reason: 'page-verification-failed' }
-          : contentFailed || surface?.state === 'covered-frame'
-            ? { unavailable: true, reason: surface!.state }
-            : connection,
   };
 }

@@ -569,12 +569,101 @@ export async function sendBulkMessage(
     if (options.mentionedList.length === 0)
       throw new Error('未能读取群成员，无法 @所有人');
   }
+  // Keep only bounded categories in page memory. Never retain message text,
+  // chat/message IDs, provider error messages or raw stacks. Observing a
+  // failure must not change its outcome, ACK handling or retry policy.
+  const recordFailure = (kind: 'exception' | 'unconfirmed', value: any) => {
+    try {
+      const names = [
+        'Error',
+        'TypeError',
+        'ReferenceError',
+        'RangeError',
+        'WPPError',
+        'InvalidStateError',
+        'NotAllowedError',
+        'OperationError',
+        'TimeoutError',
+        'AbortError',
+        'SecurityError',
+        'UnknownError',
+      ];
+      const statuses = [
+        'OK',
+        'success',
+        'ERROR_NETWORK',
+        'ERROR_EXPIRED',
+        'ERROR_CANCELLED',
+        'ERROR_UPLOAD',
+        'ERROR_UNKNOWN',
+      ];
+      const nativeResult = value?.sendMsgResult;
+      const status =
+        typeof nativeResult === 'string'
+          ? nativeResult
+          : nativeResult?.messageSendResult;
+      const name =
+        kind === 'exception' ? value?.name : nativeResult?.failureErrorName;
+      const ack = kind === 'exception' ? Number.NaN : Number(value?.ack);
+      const message =
+        kind === 'exception' && typeof value?.message === 'string'
+          ? value.message
+          : '';
+      const stack =
+        kind === 'exception' && typeof value?.stack === 'string'
+          ? value.stack
+          : '';
+      const functions = [
+        'sendTextMessage',
+        'sendRawMessage',
+        'prepareRawMessage',
+        'generateMessageID',
+        'addAndSendMsgToChat',
+        'getMyUserLid',
+        'genMinimalLinkPreview',
+        'prepareLinkPreview',
+      ];
+      const httpStatus =
+        value?.status ?? value?.statusCode ?? nativeResult?.status;
+      const previous = page.__zlBulkSendDiagnostics;
+      const snapshot = {
+        at: Date.now(),
+        mode: spec.reply ? 'reply' : compose ? 'compose' : 'bulk',
+        type: spec.type,
+        ack: Number.isInteger(ack) && ack >= -7 && ack <= 8 ? ack : null,
+        sendResult: statuses.includes(status) ? status : null,
+        sendResultPresent: status !== undefined && status !== null,
+        errorName: names.includes(name) ? name : null,
+        httpStatus:
+          Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
+            ? httpStatus
+            : null,
+        failureReason: ['unknown_error', 'network_error', 'timeout'].includes(
+          nativeResult?.failureReason,
+        )
+          ? nativeResult.failureReason
+          : null,
+        missingFunction: /is not a function/.test(message),
+        databaseClosing: /database.*(?:closing|closed)/i.test(message),
+        stackFunctions: functions.filter(name =>
+          new RegExp(`\\b${name}\\b`).test(stack),
+        ),
+      };
+      page.__zlBulkSendDiagnostics = {
+        exception: kind === 'exception' ? snapshot : previous?.exception,
+        unconfirmed: kind === 'unconfirmed' ? snapshot : previous?.unconfirmed,
+      };
+    } catch {
+      /* Diagnostics cannot affect sending, including hostile optional getters. */
+    }
+  };
   let result: any;
   assertTextAllowed();
   if (spec.type === 'text') {
     try {
       result = await wpp.chat.sendTextMessage(chatId, content, options);
     } catch (error) {
+      recordFailure('exception', error);
       // Submission may have happened before the promise rejected. Do not
       // classify it as safely retryable or expose provider/user message text.
       const code = (error as any)?.code || (error as any)?.name;
@@ -746,15 +835,17 @@ export async function sendBulkMessage(
     typeof messageId !== 'string' ||
     !messageId.trim() ||
     messageId === '[object Object]'
-  )
+  ) {
+    recordFailure('unconfirmed', result);
     return {
       messageId: '',
       confirmed: false,
       error: '消息已提交但未取得消息编号，请核对发送结果；请勿直接重发',
     };
+  }
   const ack = Number(result.ack);
   const messageFailure = Number.isInteger(ack) && ack >= -6 && ack <= -1;
-  return {
+  const outcome = {
     messageId,
     ...(options.quotedMsg ? { quotedMessageId: options.quotedMsg } : {}),
     confirmed:
@@ -770,6 +861,8 @@ export async function sendBulkMessage(
         }
       : {}),
   };
+  if (!outcome.confirmed) recordFailure('unconfirmed', result);
+  return outcome;
 }
 
 export async function revokeBulkMessage(

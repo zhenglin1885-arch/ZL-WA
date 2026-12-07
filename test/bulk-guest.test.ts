@@ -525,6 +525,84 @@ describe('advanced WhatsApp adapter with synthetic WPP, no real messages', () =>
     expect(result.error).not.toContain('PRIVATE_PHONE');
     expect(wpp.chat.sendTextMessage).toHaveBeenCalledTimes(1);
   });
+  it('retains the native unknown failure categories without changing an unconfirmed outcome or replaying', async () => {
+    const response = {
+      id: 'PRIVATE_MESSAGE_ID',
+      ack: 0,
+      sendMsgResult: {
+        messageSendResult: 'ERROR_UNKNOWN',
+        failureReason: 'unknown_error',
+        failureErrorName: 'TypeError',
+        privateText: 'PRIVATE_CONTENT',
+      },
+    };
+    wpp.chat.sendTextMessage.mockResolvedValue(response);
+    const result = await sendBulkMessage('chat@g.us', spec());
+    expect(result).toEqual({
+      messageId: 'PRIVATE_MESSAGE_ID',
+      confirmed: false,
+    });
+    const snapshot = (window as any).__zlBulkSendDiagnostics.unconfirmed;
+    expect(snapshot).toMatchObject({
+      mode: 'bulk',
+      ack: 0,
+      sendResult: 'ERROR_UNKNOWN',
+      failureReason: 'unknown_error',
+      errorName: 'TypeError',
+    });
+    expect(JSON.stringify(snapshot)).not.toMatch(
+      /PRIVATE_MESSAGE_ID|PRIVATE_CONTENT|chat@g.us|hello/,
+    );
+    wpp.chat.sendTextMessage.mockResolvedValue({ id: 'accepted', ack: 1 });
+    await sendBulkMessage('chat@g.us', spec());
+    expect((window as any).__zlBulkSendDiagnostics.unconfirmed).toEqual(
+      snapshot,
+    );
+    expect(wpp.chat.sendTextMessage).toHaveBeenCalledTimes(2);
+  });
+  it('captures only fixed exception categories and known stack function names without wrapping the SDK', async () => {
+    const original = wpp.chat.sendTextMessage;
+    const error = new TypeError(
+      'PRIVATE_PHONE nativeFunction is not a function PRIVATE_CONTENT',
+    );
+    error.stack =
+      'TypeError: PRIVATE_CONTENT\n at prepareRawMessage (https://private.example/PRIVATE_TOKEN:1:2)\n at sendTextMessage (PRIVATE_PHONE:1:2)';
+    wpp.chat.sendTextMessage.mockRejectedValue(error);
+    const result = await sendBulkMessage('chat@g.us', spec());
+    expect(result).toMatchObject({
+      messageId: '',
+      confirmed: false,
+      halt: true,
+    });
+    expect((window as any).__zlBulkSendDiagnostics.exception).toMatchObject({
+      errorName: 'TypeError',
+      missingFunction: true,
+      stackFunctions: ['sendTextMessage', 'prepareRawMessage'],
+    });
+    expect(JSON.stringify((window as any).__zlBulkSendDiagnostics)).not.toMatch(
+      /PRIVATE_|private.example|nativeFunction/,
+    );
+    expect(wpp.chat.sendTextMessage).toBe(original);
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+  it('never masks a sending exception if diagnostic storage is unavailable', async () => {
+    Object.defineProperty(window, '__zlBulkSendDiagnostics', {
+      configurable: true,
+      get: () => undefined,
+      set: () => {
+        throw new Error('diagnostic storage blocked');
+      },
+    });
+    wpp.chat.sendTextMessage.mockRejectedValue(new Error('native failure'));
+    const result = await sendBulkMessage('chat@g.us', spec());
+    expect(result).toMatchObject({
+      messageId: '',
+      confirmed: false,
+      halt: true,
+    });
+    expect(result.error).toContain('文字发送接口报错（Error）');
+    expect(wpp.chat.sendTextMessage).toHaveBeenCalledTimes(1);
+  });
   it('checks the actual socket before submission even when the account sidebar still appears online', async () => {
     (window as any).require = () => ({ Socket: { state: 'UNPAIRED' } });
     await expect(sendBulkMessage('chat@g.us', spec())).rejects.toThrow(
