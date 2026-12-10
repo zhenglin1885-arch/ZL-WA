@@ -13,6 +13,7 @@ export async function verifyGroupPresets(evaluate) {
     }
     throw new Error('Packaged group preset interface was not ready');
   };
+  await waitFor('Boolean(document.querySelector(".account-tools-rail"))');
   for (const label of ['群发', '回复']) {
     await evaluate(
       `(()=>{[...document.querySelectorAll('.account-tools-rail button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click();return true})()`,

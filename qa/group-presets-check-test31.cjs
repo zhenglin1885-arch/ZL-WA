@@ -16,7 +16,7 @@ if (archive?.endsWith('.asar')) {
 }
 const source = path =>
   asar
-    ? asar.extractFile(archive, path).toString('utf8')
+    ? asar.extractFile(archive, join(...path.split('/'))).toString('utf8')
     : fs.readFileSync(join('build', path), 'utf8');
 const cache = new Map();
 function exported(path) {

@@ -25,10 +25,10 @@
     ".github/workflows/windows-neutral-ui-test25.yml": "e657a63d30d8423391aa527df0093a89c9d7346c7b7f12d8c5f201489283fadd",
     ".github/workflows/release-7.3.10.yml": "71d253e58505ccaa170269eca621a6deb1ec5e7b5b371bafadc9b3da218a9eda",
     "docs/GROUP-PRESETS-TEST31.md": "9acefe6b2941d65bac7a0d9d3f4eb88ea61a2fbc654929633319e61121a9ee1f",
-    "qa/verify-group-presets-native-test31.mjs": "1c798abcb08f58eec072928793ba48104c0c9167f15affaa080a6b66ef83fdbb",
+    "qa/verify-group-presets-native-test31.mjs": "ef0993eb2cc5a2ef07036c408dafb28c7c8ea952c90ff437a7ca2999fad47889",
     "qa/verify-windows-test31.mjs": "fe92794f72f91082a27e1aa4c10b213ca335c84ba31c002b21d7804591d544c5",
     "qa/verify-macos-test31.mjs": "7731d37587662e33bcfa1fa3a0e240495f81197c76498167c2091f5fcc6ab992",
-    "qa/group-presets-check-test31.cjs": "c4bb3067104372a92d9f6e130841e4622e791502546c9b9c136fb0de525898f8",
+    "qa/group-presets-check-test31.cjs": "a2643afba274325492673bbcaa9a4ccca6a0076da6503e5144c2a53e1443e7c4",
     "qa/group-presets-local-proof-test31.json": "99af748c6445ef6f5b1ea0ff00a76fb8381b5f9e589218a5bca3300c90fceac9"
   }
 }
