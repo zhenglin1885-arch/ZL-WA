@@ -43,6 +43,13 @@ export default class GroupQueue {
   load() {
     this.ready ??= (async () => {
       const saved = validateGroupState(await this.adapter.load());
+      if (saved.recovery) {
+        this.error =
+          saved.recovery === 'zero-filled-restored'
+            ? '群组记录曾损坏，已保留原文件并恢复有效备份；旧任务未自动执行'
+            : '群组记录曾损坏，已保留原文件并重建任务列表；旧记录无法读取，新任务可继续';
+        delete saved.recovery;
+      }
       for (const batch of saved.batches)
         for (const task of batch.tasks) {
           if (task.status === 'running') {

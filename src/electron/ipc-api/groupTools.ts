@@ -1,8 +1,7 @@
 import { app, ipcMain } from 'electron';
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import GroupToolsFile from '../GroupToolsFile';
 import {
-  defaultGroupState,
   validateGroupState,
   type GroupToolsState,
 } from '../../features/groups/types';
@@ -11,11 +10,10 @@ export default function initGroupTools(
   check: (event: Electron.IpcMainInvokeEvent) => void,
 ) {
   const path = join(app.getPath('userData'), 'group-tools.json');
+  const file = new GroupToolsFile(path);
   let state: GroupToolsState | undefined;
   const load = () => {
-    state ??= existsSync(path)
-      ? validateGroupState(JSON.parse(readFileSync(path, 'utf8')))
-      : defaultGroupState();
+    state ??= file.load();
     return structuredClone(state);
   };
   ipcMain.handle('group-tools-load', event => {
@@ -25,11 +23,7 @@ export default function initGroupTools(
   ipcMain.handle('group-tools-save', (event, input: unknown) => {
     check(event);
     const next = validateGroupState(input);
-    const json = JSON.stringify(next);
-    if (json.length > 5_000_000)
-      throw new Error('群组任务记录过大，请减少执行对象');
-    writeFileSync(`${path}.tmp`, json, { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    file.save(next);
     state = next;
     return true;
   });

@@ -6,7 +6,7 @@ import {
   DialogActions,
 } from '@mui/material';
 import { observer } from 'mobx-react';
-import { useEffect, useId, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { RealStores } from '../../stores';
 import { normalizeAccountConfig } from '../accounts/state';
 import { getGroupRuntime } from './runtime';
@@ -65,6 +65,19 @@ export default observer(function GroupTools({
   const [accountFilter, setAccountFilter] = useState('');
   const [speechFilter, setSpeechFilter] = useState('');
   const [links, setLinks] = useState('');
+  const [matchingLinks, setMatchingLinks] = useState(false);
+  const linkMatchGeneration = useRef(0);
+  const parsedLinks = useMemo(() => {
+    if (!links.trim()) return [];
+    try {
+      return parseGroupLinks(links);
+    } catch {
+      return [];
+    }
+  }, [links]);
+  const validLinkCount = parsedLinks.filter(code =>
+    /^[\w-]{16,64}$/.test(code),
+  ).length;
   const [interval, setInterval] = useState(queue.state.intervals[mode]);
   const [deleteGroup, setDeleteGroup] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -97,6 +110,13 @@ export default observer(function GroupTools({
   }));
   const chosen = accountTargets.filter(a => accounts.includes(a.accountId));
   const chosenKey = JSON.stringify(chosen);
+  useEffect(() => {
+    linkMatchGeneration.current += 1;
+    setMatchingLinks(false);
+    return () => {
+      linkMatchGeneration.current += 1;
+    };
+  }, [chosenKey, mode]);
   useEffect(() => {
     let mounted = true;
     const change = () => {
@@ -240,6 +260,46 @@ export default observer(function GroupTools({
         .catch(error => setNotice(String(error)));
     } catch (error) {
       setNotice(String(error));
+    }
+  };
+  const matchLinks = async () => {
+    linkMatchGeneration.current += 1;
+    const generation = linkMatchGeneration.current;
+    const current = () => generation === linkMatchGeneration.current;
+    setMatchingLinks(true);
+    setNotice('');
+    try {
+      const codes = parseGroupLinks(links);
+      const results = await Promise.allSettled(
+        chosen.map(account => runtime.matchLinks(account, codes, current)),
+      );
+      if (!current() || queue.active) return;
+      const matched = results.flatMap(result =>
+        result.status === 'fulfilled' ? result.value.groups : [],
+      );
+      setGroups(previous => {
+        const merged = new Map(previous.map(group => [key(group), group]));
+        for (const group of matched)
+          if (!merged.has(key(group))) merged.set(key(group), group);
+        return [...merged.values()];
+      });
+      setSelected(matched.map(group => key(group)));
+      setGroupSearch('');
+      setAccountFilter('');
+      const issues = results.flatMap((result, index) =>
+        result.status === 'fulfilled'
+          ? result.value.issues.map(
+              issue => `${chosen[index].accountName}：${issue}`,
+            )
+          : [`${chosen[index].accountName}：${String(result.reason)}`],
+      );
+      setNotice(
+        `已按链接选择 ${matched.length} 个账号群组对象；请核对后点击“开始退群”${issues.length > 0 ? `。提示 ${issues.length} 条：${issues.slice(0, 5).join('；')}` : ''}`,
+      );
+    } catch (error) {
+      if (current()) setNotice(String(error));
+    } finally {
+      if (current()) setMatchingLinks(false);
     }
   };
   const refreshAccounts = async () => {
@@ -409,6 +469,7 @@ export default observer(function GroupTools({
                   disabled={
                     active ||
                     loading ||
+                    matchingLinks ||
                     refreshingAccounts ||
                     chosen.length === 0
                   }
@@ -421,16 +482,24 @@ export default observer(function GroupTools({
             {mode === 'join' ? (
               <>
                 <p>
-                  可粘贴邀请消息或群链接；每个选中账号加入全部链接，重复链接自动合并。
+                  可粘贴带编号、说明和空行的文本，自动提取群链接并合并重复项；每个选中账号加入全部链接。
                   无效链接单独记录失败原因，不影响其他链接执行。
                 </p>
                 <textarea
                   aria-label="群邀请链接"
-                  placeholder="粘贴邀请消息或群链接，支持一行一条"
+                  placeholder="粘贴包含群链接的文本，支持编号、空行及可还原的链接断行"
                   disabled={active}
                   value={links}
                   onChange={e => setLinks(e.target.value)}
                 />
+                {links.trim() && (
+                  <p role="status">
+                    已识别 {validLinkCount} 个群链接
+                    {parsedLinks.length > validLinkCount
+                      ? `，另有 ${parsedLinks.length - validLinkCount} 个无效项`
+                      : ''}
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -439,6 +508,37 @@ export default observer(function GroupTools({
                     ? '只显示当前账号可管理的群组'
                     : '选择需要退出的群组，按账号分别执行'}
                 </p>
+                {mode === 'leave' && (
+                  <div className="group-tools-link-match">
+                    <textarea
+                      aria-label="按群链接选择退群对象"
+                      placeholder="可粘贴带编号、说明或空行的群链接，识别后选择已加入的群"
+                      rows={3}
+                      disabled={active || matchingLinks}
+                      value={links}
+                      onChange={event => setLinks(event.target.value)}
+                    />
+                    <p>
+                      已识别 {validLinkCount}{' '}
+                      个群链接。点击下方按钮会按链接重新选择群组，请核对后再退群。
+                    </p>
+                    <Button
+                      className="zl-btn"
+                      disabled={
+                        active ||
+                        loading ||
+                        matchingLinks ||
+                        chosen.length === 0 ||
+                        !links.trim()
+                      }
+                      onClick={() => {
+                        void matchLinks();
+                      }}
+                    >
+                      {matchingLinks ? '识别中…' : '识别链接并选择群组'}
+                    </Button>
+                  </div>
+                )}
                 <div className="group-tools-filters">
                   <select
                     aria-label="筛选群组所属账号"
@@ -496,7 +596,7 @@ export default observer(function GroupTools({
                   <input
                     id={`${uid}-groups-all`}
                     type="checkbox"
-                    disabled={active || loading}
+                    disabled={active || loading || matchingLinks}
                     checked={
                       visibleGroups.length > 0 &&
                       visibleGroups.every(g => selected.includes(key(g)))
@@ -534,7 +634,7 @@ export default observer(function GroupTools({
                         <input
                           type="checkbox"
                           id={`${uid}-group-${key(g)}`}
-                          disabled={active}
+                          disabled={active || matchingLinks}
                           checked={selected.includes(key(g))}
                           onChange={e =>
                             setSelected(
@@ -683,6 +783,7 @@ export default observer(function GroupTools({
                   disabled={
                     active ||
                     loading ||
+                    matchingLinks ||
                     chosen.length === 0 ||
                     !validInterval ||
                     (mode === 'leave' ? selected.length === 0 : !links.trim())

@@ -137,6 +137,66 @@ export class GroupRuntime {
     }));
   }
 
+  async matchLinks(
+    target: Pick<GroupTarget, 'accountId' | 'accountName' | 'ownerId'>,
+    codes: string[],
+    current: () => boolean = () => true,
+  ): Promise<{ groups: GroupChoice[]; issues: string[] }> {
+    const view = this.viewFor(target);
+    await this.withTimeout(
+      ensureBulkLibrary(view),
+      '群组接口准备超时，请稍后重试',
+    );
+    const groups: GroupChoice[] = [];
+    const issues: string[] = [];
+    const seen = new Set<string>();
+    for (const code of codes) {
+      if (!current()) break;
+      if (this.viewFor(target) !== view)
+        throw new Error('账号窗口已变化，请重新识别');
+      try {
+        // eslint-disable-next-line no-await-in-loop -- Pace public invite lookups within each account.
+        const result = await this.withTimeout(
+          view.executeJavaScript(
+            `(${groupGuest.toString()})(${JSON.stringify({ ownerId: target.ownerId, resolveInvite: code })})`,
+          ),
+          '识别群链接超时',
+        );
+        if (!current()) break;
+        if (this.viewFor(target) !== view)
+          throw new Error('账号窗口已变化，请重新识别');
+        const group = result.resolvedGroup;
+        if (
+          group?.member === true &&
+          /^\d{1,40}(?:-\d{1,30})?@g\.us$/.test(group.id)
+        ) {
+          if (!seen.has(group.id)) {
+            seen.add(group.id);
+            groups.push({
+              ...target,
+              target: group.id,
+              name: group.name,
+              admin: false,
+              announce: false,
+            });
+          }
+        } else
+          issues.push(
+            group
+              ? '此账号未加入链接对应的群组'
+              : result.message || '群链接未识别成功',
+          );
+        if (result.rateLimited) {
+          issues.push('后续链接未继续查询，请稍后重新识别');
+          break;
+        }
+      } catch (error) {
+        issues.push(String(error));
+      }
+    }
+    return { groups, issues };
+  }
+
   private async perform(
     task: GroupTask,
     execute: boolean,

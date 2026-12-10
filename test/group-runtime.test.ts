@@ -19,7 +19,7 @@ const account = () => ({
   unreadDirectMessageCount: 0,
   unreadIndirectMessageCount: 0,
   webview: {
-    executeJavaScript: jest.fn(async () => ({
+    executeJavaScript: jest.fn<Promise<any>, [string]>(async () => ({
       status: 'online',
       ownerId,
       unreadMessages: 7,
@@ -34,6 +34,83 @@ describe('group tools refresh', () => {
     ipcRenderer.invoke.mockImplementation(async channel =>
       channel === 'group-tools-load' ? defaultGroupState() : undefined,
     );
+  });
+  it('matches only joined group IDs per account and deduplicates several invite codes for the same group', async () => {
+    const first = account();
+    first.webview.executeJavaScript.mockResolvedValue({
+      resolvedGroup: { id: '10001@g.us', name: 'Group', member: true },
+    } as any);
+    const result = await runtimeFor(first).matchLinks(
+      { accountId: first.id, accountName: 'A', ownerId },
+      ['Abcdefghijklmnopqrstuv', 'BBBBBBBBBBBBBBBBBBBBBB'],
+    );
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]).toMatchObject({
+      accountId: first.id,
+      ownerId,
+      target: '10001@g.us',
+    });
+    expect(ipcRenderer.invoke).not.toHaveBeenCalledWith(
+      'group-tools-save',
+      expect.anything(),
+    );
+    expect(
+      first.webview.executeJavaScript.mock.calls.every(
+        ([code]) =>
+          code.includes('resolveInvite') && !code.includes('"execute":true'),
+      ),
+    ).toBe(true);
+  });
+  it('reports unresolved, invalid and non-member links while retaining resolved groups', async () => {
+    const first = account();
+    first.webview.executeJavaScript
+      .mockResolvedValueOnce({
+        resolvedGroup: { id: '10001@g.us', name: 'Group', member: false },
+      } as any)
+      .mockResolvedValueOnce({
+        status: 'failed',
+        message: 'invalid_invite_code',
+      } as any)
+      .mockResolvedValueOnce({
+        resolvedGroup: { id: '10002@g.us', name: 'Valid', member: true },
+      } as any);
+    const result = await runtimeFor(first).matchLinks(
+      { accountId: first.id, accountName: 'A', ownerId },
+      ['AAAAAAAAAAAAAAAAAAAAAA', 'bad-link', 'BBBBBBBBBBBBBBBBBBBBBB'],
+    );
+    expect(result.groups.map(g => g.target)).toEqual(['10002@g.us']);
+    expect(result.issues).toHaveLength(2);
+  });
+  it('discards a cancelled link selection and stops further queries after a rate limit', async () => {
+    const first = account();
+    let current = true;
+    first.webview.executeJavaScript.mockImplementationOnce(async () => {
+      current = false;
+      return {
+        resolvedGroup: { id: '10001@g.us', name: 'Group', member: true },
+      };
+    });
+    const runtime = runtimeFor(first);
+    const target = { accountId: first.id, accountName: 'A', ownerId };
+    expect(
+      await runtime.matchLinks(
+        target,
+        ['AAAAAAAAAAAAAAAAAAAAAA'],
+        () => current,
+      ),
+    ).toEqual({ groups: [], issues: [] });
+    first.webview.executeJavaScript.mockClear();
+    first.webview.executeJavaScript.mockResolvedValue({
+      status: 'failed',
+      rateLimited: true,
+      message: 'rate-overlimit',
+    } as any);
+    const limited = await runtime.matchLinks(target, [
+      'AAAAAAAAAAAAAAAAAAAAAA',
+      'BBBBBBBBBBBBBBBBBBBBBB',
+    ]);
+    expect(limited.groups).toEqual([]);
+    expect(first.webview.executeJavaScript).toHaveBeenCalledTimes(1);
   });
   it('actually rereads enabled awake WhatsApp accounts and updates their unread state', async () => {
     const first = account();

@@ -6,10 +6,12 @@ export async function groupGuest(request: {
   ownerId: string;
   task?: GroupTask;
   execute?: boolean;
+  resolveInvite?: string;
 }): Promise<
   | {
       groups: { id: string; name: string; admin: boolean; announce: boolean }[];
     }
+  | { resolvedGroup: { id: string; name: string; member: boolean } }
   | GroupResult
 > {
   if (globalThis.location.hostname !== 'web.whatsapp.com')
@@ -83,6 +85,51 @@ export async function groupGuest(request: {
               : '接口请求失败',
     };
   };
+  // Invite resolution is a separate, read-only path. It never submits a
+  // join, leave, delete or permission change, including for non-members.
+  if (request.resolveInvite !== undefined) {
+    if (!/^[\w-]{16,64}$/.test(request.resolveInvite))
+      return {
+        status: 'failed',
+        message: '无效的 WhatsApp 群邀请链接',
+        retryable: false,
+      };
+    try {
+      const query = wpp.whatsapp?.functions?.sendQueryGroupInvite;
+      const response =
+        typeof query === 'function' ? await query(request.resolveInvite) : null;
+      const info =
+        typeof query === 'function'
+          ? response?.groupInfo
+          : await wpp.group.getGroupInfoFromInviteCode(request.resolveInvite);
+      if (info?.isParentGroup)
+        return {
+          status: 'failed',
+          message: '该链接是社区入口，请提供具体群组的邀请链接',
+          retryable: false,
+        };
+      const id = idOf(info?.id);
+      if (!/^\d{1,40}(?:-\d{1,30})?@g\.us$/.test(id))
+        throw new Error('群链接未返回有效群组编号');
+      const member = Boolean(await wpp.group.iAmMember(id));
+      if (!own()) throw new Error('账号登录身份已变化，请重新选择账号');
+      return {
+        resolvedGroup: {
+          id,
+          name: String(info.subject || id).slice(0, 500),
+          member,
+        },
+      };
+    } catch (error) {
+      const failure = describeError(error);
+      return {
+        status: 'failed',
+        message: `${failure.reason}（${failure.text}）`,
+        rateLimited: failure.rateLimited,
+        retryable: false,
+      };
+    }
+  }
   // Only the inventory needs the full server list. Per-group checks use
   // a targeted metadata refresh when the native collection supports it.
   const fresh = async (): Promise<any[]> => {

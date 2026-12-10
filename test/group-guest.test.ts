@@ -95,6 +95,59 @@ describe('native group adapter verification', () => {
     }
     originals.clear();
   });
+  it('resolves an invitation to a joined group without joining, leaving, deleting or changing permissions', async () => {
+    const result = await groupGuest({
+      ownerId,
+      resolveInvite: 'Abcdefghijklmnopqrstuv',
+    });
+    expect(result).toMatchObject({
+      resolvedGroup: { id: groupId, member: true },
+    });
+    wpp.group.getGroupInfoFromInviteCode.mockResolvedValue({
+      id: groupId,
+      isParentGroup: true,
+    });
+    expect(
+      await groupGuest({ ownerId, resolveInvite: 'Abcdefghijklmnopqrstuv' }),
+    ).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('社区入口'),
+    });
+    for (const mutate of [
+      wpp.group.join,
+      wpp.group.leave,
+      wpp.group.setProperty,
+      wpp.chat.delete,
+    ])
+      expect(mutate).not.toHaveBeenCalled();
+  });
+  it('does not select a non-member group and preserves the native invite lookup error', async () => {
+    groups = [];
+    expect(
+      await groupGuest({ ownerId, resolveInvite: 'Abcdefghijklmnopqrstuv' }),
+    ).toMatchObject({ resolvedGroup: { member: false } });
+    wpp.whatsapp.functions.sendQueryGroupInvite = jest.fn(async () => {
+      throw new Error('rate-overlimit');
+    });
+    expect(
+      await groupGuest({ ownerId, resolveInvite: 'Abcdefghijklmnopqrstuv' }),
+    ).toMatchObject({ status: 'failed', rateLimited: true });
+    expect(wpp.group.join).not.toHaveBeenCalled();
+    expect(wpp.group.leave).not.toHaveBeenCalled();
+  });
+  it('discards an invite resolution when the page account changes during lookup', async () => {
+    wpp.group.getGroupInfoFromInviteCode.mockImplementation(async () => {
+      wpp.conn.getMyUserWid = () => '8613800000002@c.us';
+      return { id: groupId };
+    });
+    expect(
+      await groupGuest({ ownerId, resolveInvite: 'Abcdefghijklmnopqrstuv' }),
+    ).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('身份已变化'),
+    });
+    expect(wpp.group.leave).not.toHaveBeenCalled();
+  });
   it('lists groups when the unused legacy LID getter throws', async () => {
     wpp.conn.getMyUserLid = jest.fn(() => {
       throw new TypeError('n.UserPrefs.getMeLidUserOrThrow is not a function');

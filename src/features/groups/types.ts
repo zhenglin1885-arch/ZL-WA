@@ -36,6 +36,7 @@ export interface GroupBatch {
 }
 export interface GroupToolsState {
   batches: GroupBatch[];
+  recovery?: 'zero-filled-restored' | 'zero-filled-rebuilt';
   intervals: Record<GroupMode, number>;
   speechCooldowns?: Record<string, { until: number; strikes: number }>;
 }
@@ -59,16 +60,33 @@ export const defaultGroupState = (): GroupToolsState => ({
 });
 export function parseGroupLinks(text: string): string[] {
   const links = new Set<string>();
-  const lines = text.split(/\r?\n/);
+  // Textarea visual wraps need no repair. Rejoin only an unambiguous hard
+  // wrap inside a standard 22-character invite code; never consume numbering.
+  const normalizedText = text
+    .replaceAll(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    .replaceAll(/\r\n?/g, '\n')
+    .replaceAll(
+      /((?:https?:\/\/)?chat\.whatsapp\.com\/(?:invite\/)?)([\w-]{1,21})[\t ]*\n[\t ]*([\w-]+)(?=[!"#),.;?\]’”。]|[\t ]*(?:[–—-][\t ]*\d+)?[\t ]*(?:\n|$))/gi,
+      (whole, prefix: string, first: string, last: string) =>
+        first.length + last.length === 22 && /[A-Za-z]/.test(last)
+          ? `${prefix}${first}${last}`
+          : whole,
+    );
+  const lines = normalizedText.split('\n');
   for (const value of lines) {
     if (!value.trim()) continue;
     const candidates =
       value.match(
-        /https?:\/\/[^\s!"();<>‘’“”。！（），；]+|(?<![\w./:@-])chat\.whatsapp\.com\/[^\s!"();<>‘’“”。！（），；]+/gi,
+        /https?:\/\/[^\s!"'(),;<>[\]{}‘’“”。！（），；]+|(?<![\w./:@-])chat\.whatsapp\.com\/[^\s!"'(),;<>[\]{}‘’“”。！（），；]+/gi,
       ) || [];
     for (const candidate of candidates) {
       // Non-invitation prose is allowed, but any pasted URL must be an invite.
-      const normalized = candidate.replace(/[!,.:;?]+$/, '');
+      const normalized = candidate
+        .replace(/[!,.:;?]+$/, '')
+        .replace(
+          /(chat\.whatsapp\.com\/(?:invite\/)?[\da-z]{22})[–—-]\d{1,8}(?=[#?]|$)/i,
+          '$1',
+        );
       let url: URL;
       try {
         url = new URL(
@@ -96,9 +114,13 @@ export function parseGroupLinks(text: string): string[] {
       links.add(value.trim().slice(0, 2000));
   }
   if (links.size === 0)
-    for (const value of lines)
-      if (value.trim()) links.add(value.trim().slice(0, 2000));
-  if (links.size === 0) throw new Error('请填写群邀请链接，一行一条');
+    for (const value of lines) {
+      const entry = value.trim();
+      const label = entry.replaceAll(/[\s"'(),;[\]{}‘’“”。「」【】，；]/g, '');
+      if (entry && !/^[–—-]?\d*$/.test(label)) links.add(entry.slice(0, 2000));
+    }
+  if (links.size === 0)
+    throw new Error('未识别到群邀请链接，请粘贴包含群链接的文本');
   return [...links];
 }
 export const groupMode = (operation: GroupOperation): GroupMode =>
@@ -110,6 +132,11 @@ export function validateGroupState(input: unknown): GroupToolsState {
   const data = input as GroupToolsState;
   if (!data || !Array.isArray(data.batches) || data.batches.length > 12)
     throw new Error('无效群组任务记录');
+  if (
+    data.recovery !== undefined &&
+    !['zero-filled-restored', 'zero-filled-rebuilt'].includes(data.recovery)
+  )
+    throw new Error('无效的群组记录恢复状态');
   for (const mode of ['speech', 'join', 'leave'] as const)
     if (
       !Number.isFinite(data.intervals?.[mode]) ||
