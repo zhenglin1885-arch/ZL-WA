@@ -1,0 +1,54 @@
+{
+  "sourceBase": "bfe109c8fb81538266b8966fa1e4d02e3646cd40",
+  "realAccountVerified": false,
+  "browser": {
+    "passed": true,
+    "sourceReactDialog": true,
+    "AandBIndependent": true,
+    "perAccount": true,
+    "multiAccountRestore": true,
+    "privateChatNotRestored": true,
+    "writeFailurePreservesData": true,
+    "separateBulkAndReply": true,
+    "restartRestore": true,
+    "permissionFiltered": true,
+    "clearPreservesCurrentSelection": true,
+    "menuGapPixels": 6,
+    "themes": [
+      "dark",
+      "light"
+    ],
+    "ownerSwitchCancels": true,
+    "realMessagesSent": 0,
+    "uncaughtErrors": 0
+  },
+  "compiledModules": {
+    "passed": true,
+    "commit": null,
+    "packagedModules": false,
+    "presetsAccountIsolated": true,
+    "slotsIsolated": true,
+    "unavailableGroupsExcluded": true,
+    "changedOwnerExcluded": true,
+    "numberedWrappedInvites": true,
+    "duplicateLinksMerged": true,
+    "leaveMatchingReadOnly": true,
+    "nonMemberNotSelected": true,
+    "zeroFilledOriginalPreserved": true,
+    "groupRecordRecovery": true,
+    "packagedButtonsIncluded": true,
+    "noRealGroupRequests": true,
+    "noRealMessagesSent": true
+  },
+  "unitTests": {
+    "passed": 1070,
+    "skipped": 2,
+    "total": 1072,
+    "suitesPassed": 94
+  },
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  }
+}
