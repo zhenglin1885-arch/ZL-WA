@@ -111,6 +111,64 @@ describe('privileged account tools IPC', () => {
     expect(handlers['group-tools-load'](event).intervals.speech).toBe(4);
   });
 
+  it('persists mode-isolated per-owner A/B group presets and rejects guest frames and invalid patches', () => {
+    const owner = { accountId: 'account-a', ownerId: '111111@c.us' };
+    const update = (slot: string, groups: string[]) => ({
+      slot,
+      accounts: [{ ...owner, groups }],
+    });
+    expect(invoke('group-presets', 'bulk')).toEqual({
+      version: 1,
+      accounts: [],
+    });
+    expect(() =>
+      handlers['account-tools-group-presets'](
+        { ...event, senderFrame: {} },
+        'bulk',
+        update('A', ['10001@g.us']),
+      ),
+    ).toThrow('禁止访问');
+    invoke('group-presets', 'bulk', update('A', ['10001@g.us']));
+    invoke('group-presets', 'bulk', update('B', ['10002@g.us']));
+    const path = join(root, 'account-tools.json');
+    const before = readFileSync(path, 'utf8');
+    expect(() =>
+      invoke('group-presets', 'bulk', update('A', ['10001@c.us'])),
+    ).toThrow();
+    expect(readFileSync(path, 'utf8')).toBe(before);
+    expect(invoke('group-presets', 'bulk').accounts[0]).toEqual({
+      ...owner,
+      A: ['10001@g.us'],
+      B: ['10002@g.us'],
+    });
+    invoke('group-presets', 'reply', update('A', ['10003@g.us']));
+    expect(invoke('group-presets', 'reply').accounts[0].A).toEqual([
+      '10003@g.us',
+    ]);
+    expect(invoke('group-presets', 'bulk').accounts[0].A).toEqual([
+      '10001@g.us',
+    ]);
+    expect(() => invoke('group-presets', 'invalid')).toThrow('无效');
+    // Reloading the host simulates reopening either dialog after an app restart.
+    require('../src/electron/ipc-api/accountTools').default({ mainWindow });
+    expect(invoke('group-presets', 'bulk').accounts[0].A).toEqual([
+      '10001@g.us',
+    ]);
+    invoke('group-presets', 'bulk', update('A', []));
+    expect(invoke('group-presets', 'bulk').accounts[0].B).toEqual([
+      '10002@g.us',
+    ]);
+    expect(invoke('group-presets', 'reply').accounts[0].A).toEqual([
+      '10003@g.us',
+    ]);
+    expect(JSON.parse(readFileSync(path, 'utf8')).accounts).toEqual({});
+    rmSync(root, { recursive: true, force: true });
+    expect(() => invoke('group-presets', 'bulk', update('B', []))).toThrow();
+    expect(invoke('group-presets', 'bulk').accounts[0].B).toEqual([
+      '10002@g.us',
+    ]);
+  });
+
   it('stores reaction tasks separately and rejects untrusted frames or invalid settings without changing existing tools', () => {
     const state = handlers['reaction-tools-load'](event);
     expect(state.preferences.emojis).toEqual(['👍']);

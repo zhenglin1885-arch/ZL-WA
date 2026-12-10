@@ -2674,3 +2674,21 @@ body .account-tools-dialog.zl-dialog .zl-task-heading select {
     }
   }
 }
+
+.bulk-dialog .zl-group-selection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+
+  > .tools-check {
+    width: auto;
+    margin: 0;
+    border: 0;
+  }
+
+  .zl-group-presets {
+    flex-shrink: 0;
+  }
+}

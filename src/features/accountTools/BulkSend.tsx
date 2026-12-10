@@ -9,6 +9,8 @@ import {
   DialogActions,
   Button,
   IconButton,
+  Menu,
+  MenuItem,
 } from '@mui/material';
 import type { RealStores } from '../../stores';
 import type { Recipient, BulkSpec, BulkMedia, BulkMessageType } from './config';
@@ -18,6 +20,11 @@ import { listBulkContacts } from './bulkGuest';
 import { ensureBulkLibrary, getBulkQueue } from './bulkRuntime';
 import { validateBulkSpec } from './BulkQueue';
 import { bottomUpGroupRecipients } from './bulkRecipientOrder';
+import {
+  groupPresetSelection,
+  type GroupPresetSlot,
+  type GroupPresetOwner,
+} from './groupPresets';
 import BulkHistory from './BulkHistory';
 import BulkMediaPreview from './BulkMediaPreview';
 import { normalizeAccountConfig } from '../accounts/state';
@@ -48,6 +55,7 @@ const BulkSend = observer(
     replyMode?: boolean;
     initialRecipients?: Recipient[];
   }) => {
+    const presetMode = replyMode ? 'reply' : 'bulk';
     const preferencesChannel = replyMode
       ? 'account-tools-reply-preferences'
       : 'account-tools-bulk-preferences';
@@ -93,6 +101,12 @@ const BulkSend = observer(
     const [submitting, setSubmitting] = useState(false);
     const [confirm, setConfirm] = useState<BulkSpec>();
     const generation = useRef(0);
+    const [presetBusy, setPresetBusy] = useState(false);
+    const [activePreset, setActivePreset] = useState<GroupPresetSlot>();
+    const [presetMenu, setPresetMenu] = useState<{
+      slot: GroupPresetSlot;
+      anchor: HTMLButtonElement;
+    }>();
     const [preferencesReady, setPreferencesReady] = useState(false);
     const pendingPreferences =
       useRef<ReturnType<typeof normalizeBulkPreferences>>();
@@ -189,7 +203,7 @@ const BulkSend = observer(
       ),
     );
     const running = activeIds.size > 0;
-    const disabled = loading || submitting || !preferencesReady;
+    const disabled = loading || presetBusy || submitting || !preferencesReady;
     const online = stores.services.all.filter(
       s =>
         s.recipe.id === 'whatsapp' &&
@@ -198,6 +212,25 @@ const BulkSend = observer(
         s.accountSnapshot.status === 'online' &&
         s.webview,
     );
+    const presetOwners: GroupPresetOwner[] = online
+      .filter(service => accounts.includes(service.id))
+      .map(service => ({
+        accountId: service.id,
+        ownerId: service.accountSnapshot.ownerId || '',
+      }));
+    const identityKey = JSON.stringify([presetMode, presetOwners]);
+    const previousIdentity = useRef(identityKey);
+    useEffect(() => {
+      setPresetMenu(undefined);
+      if (previousIdentity.current === identityKey) return;
+      previousIdentity.current = identityKey;
+      generation.current += 1;
+      setLoading(false);
+      setPresetBusy(false);
+      setActivePreset(undefined);
+      setRecipients([]);
+      setSelected([]);
+    }, [identityKey]);
     const displayName = (s: (typeof online)[number]) =>
       profiles[s.id]?.nickname || s.accountSnapshot.nickname || s.name;
     const visibleAccounts = online.filter(s =>
@@ -235,24 +268,43 @@ const BulkSend = observer(
         generation.current += 1;
       };
     }, [queue]);
-    const refresh = async (source = kind) => {
+    const refresh = async (source = kind, preset?: GroupPresetSlot) => {
       generation.current += 1;
       const { current } = generation;
       setLoading(true);
       setNotice('');
-      setRecipients([]);
-      setSelected([]);
+      setActivePreset(undefined);
+      if (!preset) {
+        setRecipients([]);
+        setSelected([]);
+      }
       try {
+        const saved = preset
+          ? await ipcRenderer.invoke('account-tools-group-presets', presetMode)
+          : undefined;
+        if (generation.current !== current) return;
+        if (
+          preset &&
+          groupPresetSelection(saved, preset, presetOwners, []).saved === 0
+        ) {
+          setNotice(
+            `${preset}方案暂无这些账号的群组记录，请先勾选群组后右键保存`,
+          );
+          return;
+        }
         const results = await Promise.all(
           accounts.map(async id => {
             const service = online.find(s => s.id === id);
             if (!service?.webview) throw new Error('账号已离线，请重新选择');
+            const { ownerId } = service.accountSnapshot;
             await ensureBulkLibrary(service.webview);
             const result = await service.webview.executeJavaScript(
               source === 'contact'
                 ? `(${listBulkContacts.toString()})()`
                 : `(${listWritableRecipients.toString()})(${JSON.stringify(service.accountSnapshot.ownerId)},${listRecipients.toString()})`,
             );
+            if (service.accountSnapshot.ownerId !== ownerId)
+              throw new Error('账号登录身份已变化，请重新选择账号');
             const items = source === 'contact' ? result : result.recipients;
             return {
               unconfirmed: source === 'contact' ? 0 : result.unconfirmedGroups,
@@ -267,14 +319,32 @@ const BulkSend = observer(
           }),
         );
         if (generation.current === current) {
-          setRecipients(results.flatMap(result => result.items));
+          const items: Recipient[] = results.flatMap(result => result.items);
+          setRecipients(items);
+          if (preset) {
+            const restored = groupPresetSelection(
+              saved,
+              preset,
+              presetOwners,
+              items,
+            );
+            setSelected(restored.selected);
+            setActivePreset(restored.selected.length > 0 ? preset : undefined);
+            setRecipientAccount('all');
+            setSearch('');
+            setKind('group');
+            setNotice(
+              `已恢复${preset}方案的 ${restored.selected.length} 个群组${restored.missing ? `，${restored.missing} 个群组当前未读取到或不可发言，未勾选` : ''}`,
+            );
+          }
           const unconfirmed = results.reduce(
             (sum, result) => sum + result.unconfirmed,
             0,
           );
           if (unconfirmed)
             setNotice(
-              `${unconfirmed} 个群的发言权限未确认，暂未列出，请稍后重新读取`,
+              previous =>
+                `${previous ? `${previous}。` : ''}${unconfirmed} 个群的发言权限未确认，暂未列出，请稍后重新读取`,
             );
         }
       } catch (error) {
@@ -284,6 +354,8 @@ const BulkSend = observer(
       }
     };
     const toggleAccount = (id: string, checked: boolean) => {
+      setActivePreset(undefined);
+      setPresetMenu(undefined);
       generation.current += 1;
       setLoading(false);
       setAccounts(current =>
@@ -292,6 +364,56 @@ const BulkSend = observer(
       setRecipients([]);
       setSelected([]);
       setRecipientAccount('all');
+    };
+    const usePreset = (slot: GroupPresetSlot) => {
+      if (activePreset === slot) {
+        setSelected(current =>
+          current.filter(
+            id => !eligible.some(row => row.group && key(row) === id),
+          ),
+        );
+        setActivePreset(undefined);
+        return;
+      }
+      void refresh('group', slot);
+    };
+    const writePreset = async (slot: GroupPresetSlot, clear: boolean) => {
+      setPresetMenu(undefined);
+      const { current } = generation;
+      setPresetBusy(true);
+      try {
+        await ipcRenderer.invoke('account-tools-group-presets', presetMode, {
+          slot,
+          accounts: presetOwners.map(owner => ({
+            ...owner,
+            groups: clear
+              ? []
+              : chosen
+                  .filter(
+                    row =>
+                      row.group &&
+                      row.accountId === owner.accountId &&
+                      (!row.ownerId || row.ownerId === owner.ownerId),
+                  )
+                  .map(row => row.id),
+          })),
+        });
+        if (generation.current !== current) return;
+        if (clear) {
+          if (activePreset === slot) setActivePreset(undefined);
+          setNotice(`已清空所选账号的${slot}方案，当前勾选保持不变`);
+        } else {
+          setActivePreset(slot);
+          setNotice(
+            `已保存所选账号的${slot}方案（${chosen.filter(row => row.group).length} 个群组），仅用于${replyMode ? '回复' : '群发'}`,
+          );
+        }
+      } catch (error) {
+        if (generation.current === current)
+          setNotice(`方案保存失败：${String(error)}`);
+      } finally {
+        if (generation.current === current) setPresetBusy(false);
+      }
     };
     const pickMedia = async () => {
       try {
@@ -369,6 +491,37 @@ const BulkSend = observer(
         className="account-tools-dialog bulk-dialog zl-dialog"
         onClose={onClose}
       >
+        <Menu
+          anchorEl={presetMenu?.anchor}
+          open={Boolean(presetMenu)}
+          onClose={() => setPresetMenu(undefined)}
+          className="account-context-menu bulk-group-preset-menu"
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+          slotProps={{ paper: { sx: { mt: '6px' } } }}
+          MenuListProps={{
+            'aria-label': presetMenu
+              ? `${presetMenu.slot}方案菜单`
+              : '群组方案菜单',
+          }}
+        >
+          <MenuItem
+            disabled={disabled || !chosen.some(row => row.group)}
+            onClick={() =>
+              presetMenu && void writePreset(presetMenu.slot, false)
+            }
+          >
+            保存
+          </MenuItem>
+          <MenuItem
+            disabled={disabled}
+            onClick={() =>
+              presetMenu && void writePreset(presetMenu.slot, true)
+            }
+          >
+            清空
+          </MenuItem>
+        </Menu>
         <DialogTitle id="bulk-dialog-title" className="bulk-dialog__header">
           <span className="bulk-dialog__heading">
             {replyMode
@@ -561,33 +714,67 @@ const BulkSend = observer(
                     </button>
                   ))}
                 </div>
-                <label htmlFor="zl-BulkSend-2" className="tools-check">
-                  <input
-                    id="zl-BulkSend-2"
-                    type="checkbox"
-                    checked={
-                      visible.length > 0 &&
-                      visible.every(r => selected.includes(key(r)))
-                    }
-                    onChange={e =>
-                      setSelected(current =>
-                        e.target.checked
-                          ? [
-                              ...new Set([
-                                ...current,
-                                ...visible.map(r => key(r)),
-                              ]),
-                            ]
-                          : current.filter(
-                              id => !visible.some(r => key(r) === id),
-                            ),
-                      )
-                    }
-                  />
-                  全选当前列表（
-                  {visible.filter(r => selected.includes(key(r))).length}/
-                  {visible.length}）
-                </label>
+                <div className="zl-group-selection-toolbar">
+                  <label htmlFor="zl-BulkSend-2" className="tools-check">
+                    <input
+                      id="zl-BulkSend-2"
+                      type="checkbox"
+                      checked={
+                        visible.length > 0 &&
+                        visible.every(r => selected.includes(key(r)))
+                      }
+                      onChange={e => {
+                        setActivePreset(undefined);
+                        setSelected(current =>
+                          e.target.checked
+                            ? [
+                                ...new Set([
+                                  ...current,
+                                  ...visible.map(r => key(r)),
+                                ]),
+                              ]
+                            : current.filter(
+                                id => !visible.some(r => key(r) === id),
+                              ),
+                        );
+                      }}
+                    />
+                    全选当前列表（
+                    {visible.filter(r => selected.includes(key(r))).length}/
+                    {visible.length}）
+                  </label>
+                  <div
+                    className="zl-group-presets zl-segmented"
+                    role="group"
+                    aria-label="群组方案"
+                  >
+                    {(['A', 'B'] as const).map(slot => (
+                      <button
+                        type="button"
+                        key={slot}
+                        aria-pressed={activePreset === slot}
+                        disabled={
+                          disabled ||
+                          presetOwners.length === 0 ||
+                          presetOwners.some(owner => !owner.ownerId)
+                        }
+                        title="点击恢复群组选择；右键保存或清空方案"
+                        onClick={() => usePreset(slot)}
+                        onContextMenu={event => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (!disabled && presetOwners.length > 0)
+                            setPresetMenu({
+                              slot,
+                              anchor: event.currentTarget,
+                            });
+                        }}
+                      >
+                        {slot}方案
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="bulk-recipient-list zl-group-list">
                   {visible.map(r => (
                     <label
@@ -600,13 +787,14 @@ const BulkSend = observer(
                         id={`bulk-recipient-${key(r)}`}
                         type="checkbox"
                         checked={selected.includes(key(r))}
-                        onChange={e =>
+                        onChange={e => {
+                          setActivePreset(undefined);
                           setSelected(current =>
                             e.target.checked
                               ? [...current, key(r)]
                               : current.filter(id => id !== key(r)),
-                          )
-                        }
+                          );
+                        }}
                       />
                       <span>
                         {r.name}

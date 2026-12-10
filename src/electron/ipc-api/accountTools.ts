@@ -43,6 +43,12 @@ import {
   type AccountSnapshot,
 } from '../../features/accounts/whatsapp';
 
+import {
+  validateGroupPresets,
+  updateGroupPresets,
+  type GroupPresets,
+  type GroupPresetMode,
+} from '../../features/accountTools/groupPresets';
 import initGroupTools from './groupTools';
 import initReactions from './reactions';
 import AccountToolsFile, { AccountToolsFileError } from '../AccountToolsFile';
@@ -83,6 +89,7 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
     accounts: Record<string, StoredConfig>;
     history: SendRecord[];
     bulkPreferences?: BulkPreferences;
+    groupPresets?: Partial<Record<GroupPresetMode, GroupPresets>>;
     replyPreferences?: ReplyPreferences;
     accountProfiles?: Record<string, AccountIdentity>;
   };
@@ -892,6 +899,28 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
         }
       }
       return normalizeReplyPreferences(data.replyPreferences);
+    },
+  );
+  ipcMain.handle(
+    'account-tools-group-presets',
+    (event, mode: GroupPresetMode, input?: unknown) => {
+      check(event);
+      if (!['bulk', 'reply'].includes(mode))
+        throw new Error('无效的群组方案类型');
+      if (input !== undefined) {
+        const previous = data.groupPresets;
+        data.groupPresets = {
+          ...previous,
+          [mode]: updateGroupPresets(previous?.[mode], input),
+        };
+        try {
+          save();
+        } catch (error) {
+          data.groupPresets = previous;
+          throw error;
+        }
+      }
+      return validateGroupPresets(data.groupPresets?.[mode]);
     },
   );
   ipcMain.handle('account-tools-history-delete', (event, ids: string[]) => {
