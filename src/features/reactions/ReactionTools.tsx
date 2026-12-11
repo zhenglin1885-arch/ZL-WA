@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { RealStores } from '../../stores';
 import { normalizeAccountConfig } from '../accounts/state';
 import type { GroupChoice } from '../groups/types';
+import { createGroupSearch } from '../groups/search';
 import { getGroupRuntime, getReactionRuntime } from './runtime';
 import { prepareReactionImage } from './image';
 import { prepareReactionVideo } from './video';
@@ -178,10 +179,12 @@ export default observer(function ReactionTools({
     }
     return [...rows.values()];
   }, [groups]);
-  const visibleGroups = groupRows.filter(
-    g =>
-      (!accountFilter || g.members.some(m => m.accountId === accountFilter)) &&
-      `${g.id} ${g.name}`.toLowerCase().includes(groupSearch.toLowerCase()),
+  const groupSearchMatcher = createGroupSearch(groupSearch);
+  const visibleGroups = groupSearchMatcher.filterRows(
+    groupRows.filter(
+      g => !accountFilter || g.members.some(m => m.accountId === accountFilter),
+    ),
+    g => ({ name: g.name, id: g.id }),
   );
   const visibleAccounts = online.filter(s =>
     [

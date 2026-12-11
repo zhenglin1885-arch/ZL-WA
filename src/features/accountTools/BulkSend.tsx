@@ -25,6 +25,7 @@ import {
   type GroupPresetSlot,
   type GroupPresetOwner,
 } from './groupPresets';
+import { createGroupSearch } from '../groups/search';
 import BulkHistory from './BulkHistory';
 import BulkMediaPreview from './BulkMediaPreview';
 import { normalizeAccountConfig } from '../accounts/state';
@@ -244,15 +245,18 @@ const BulkSend = observer(
         accounts.includes(r.accountId) &&
         online.some(s => s.id === r.accountId),
     );
-    const visible = eligible.filter(
-      r =>
-        (recipientAccount === 'all' || r.accountId === recipientAccount) &&
-        (kind === 'all' ||
-          kind === 'contact' ||
-          (kind === 'archived'
-            ? r.archived
-            : r.group === (kind === 'group'))) &&
-        `${r.name} ${r.id}`.toLowerCase().includes(search.trim().toLowerCase()),
+    const recipientSearch = createGroupSearch(search);
+    const visible = recipientSearch.filterRows(
+      eligible.filter(
+        r =>
+          (recipientAccount === 'all' || r.accountId === recipientAccount) &&
+          (kind === 'all' ||
+            kind === 'contact' ||
+            (kind === 'archived'
+              ? r.archived
+              : r.group === (kind === 'group'))),
+      ),
+      r => ({ name: r.name, id: r.id, isGroup: r.group }),
     );
     const chosen = eligible.filter(r => selected.includes(key(r)));
     useEffect(() => {

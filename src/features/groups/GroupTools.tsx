@@ -10,6 +10,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { RealStores } from '../../stores';
 import { normalizeAccountConfig } from '../accounts/state';
 import { getGroupRuntime } from './runtime';
+import { createGroupSearch } from './search';
 import {
   parseGroupLinks,
   type GroupChoice,
@@ -209,12 +210,15 @@ export default observer(function GroupTools({
       config.accounts[s.id]?.nickname,
     ].some(v => v?.toLowerCase().includes(accountSearch.toLowerCase())),
   );
-  const visibleGroups = groups.filter(
-    g =>
-      (mode !== 'speech' || g.admin) &&
-      (!accountFilter || g.accountId === accountFilter) &&
-      (!speechFilter || (speechFilter === 'mute') === g.announce) &&
-      `${g.name} ${g.target}`.toLowerCase().includes(groupSearch.toLowerCase()),
+  const groupSearchMatcher = createGroupSearch(groupSearch);
+  const visibleGroups = groupSearchMatcher.filterRows(
+    groups.filter(
+      g =>
+        (mode !== 'speech' || g.admin) &&
+        (!accountFilter || g.accountId === accountFilter) &&
+        (!speechFilter || (speechFilter === 'mute') === g.announce),
+    ),
+    g => ({ name: g.name, id: g.target }),
   );
   const batch =
     queue.state.batches.find(b => b.mode === mode && b.id === recordId) ||
@@ -579,9 +583,7 @@ export default observer(function GroupTools({
                               (mode !== 'speech' || g.admin) &&
                               (!accountFilter ||
                                 g.accountId === accountFilter) &&
-                              `${g.name} ${g.target}`
-                                .toLowerCase()
-                                .includes(groupSearch.toLowerCase()) &&
+                              groupSearchMatcher.matches(g.name, g.target) &&
                               (!value || (value === 'mute') === g.announce),
                           ).length
                         }
