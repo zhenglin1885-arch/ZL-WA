@@ -55,11 +55,11 @@ jobs:
         \  exit 1\n}\npnpm lint *> lint.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content lint.log -Tail 100\n  exit\
         \ 1\n}\npnpm test --runInBand --coverage=false *> tests.log\nif ($LASTEXITCODE -ne 0) {\n  Get-Content tests.log\
         \ -Tail 150\n  exit 1\n}\nGet-Content tests.log -Tail 8\n$text = Get-Content tests.log -Raw\nif ($text -notmatch\
-        \ 'Tests:\\s+2 skipped,\\s+1095 passed,\\s+1096 total') { throw 'Unexpected test counts' }\nif ($text -notmatch\
+        \ 'Tests:\\s+2 skipped,\\s+1094 passed,\\s+1096 total') { throw 'Unexpected test counts' }\nif ($text -notmatch\
         \ 'Test Suites:\\s+95 passed,\\s+95 total') { throw 'Unexpected test suite counts' }\n$report = @{\n  commit\
         \ = $env:GITHUB_SHA\n  platform = 'win32'\n  sourceBase = $env:ZL_SOURCE_BASE\n  typecheck = $true\n  lint\
         \ = @{ errors = 0; warnings = 0 }\n  unitTests = @{ passed = 1094; skipped = 2; total = 1096; suitesPassed\
-        \ = 94 }\n}\n$report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding\
+        \ = 95 }\n}\n$report | ConvertTo-Json -Depth 8 | Set-Content windows-quality-verification.json -Encoding\
         \ utf8\n"
     - name: Prepare the production NSIS compiler and plugins
       shell: powershell
