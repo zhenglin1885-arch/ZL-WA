@@ -1,0 +1,28 @@
+{
+  "version": "7.3.10",
+  "testVersion": "test32",
+  "sourceBase": "d7b01b4f00531f1402812e1f3b1d65cbd2f10014",
+  "featureSourceCommit": "d7b01b4f00531f1402812e1f3b1d65cbd2f10014",
+  "realAccountVerified": false,
+  "unitTests": {
+    "passed": 1094,
+    "skipped": 2,
+    "suitesPassed": 95,
+    "total": 1096
+  },
+  "packagingFiles": [
+    ".github/workflows/windows-neutral-ui-test25.yml",
+    "qa/verify-group-search-native-test32.mjs",
+    "qa/verify-windows-test32.mjs",
+    "docs/NUMERIC-SEARCH-TEST32.md",
+    "qa/numeric-search-local-proof-test32.json",
+    "qa/numeric-search-test32.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-neutral-ui-test25.yml": "2f211238f0b575453e06200cac4710b7f74d7a35df0b6c7734bf556cecade2cb",
+    "qa/verify-group-search-native-test32.mjs": "17bf2dd4a2d6f7c189e1a00bcb8748ec5cb20511387a75f07a4d56ac98f5bae0",
+    "qa/verify-windows-test32.mjs": "6a2fbe5f9573ac2202512df9634c55ea64e29048bf0475cb622ef1a523997e52",
+    "docs/NUMERIC-SEARCH-TEST32.md": "a07b0eadcefa66e38689cf2b2bf482b748a0c84b3d843f82fe5cf32e2829c60e",
+    "qa/numeric-search-local-proof-test32.json": "aa74637d732f82671014bb3d6ac23669a4789dd9b378c66e45f3a2c48089f967"
+  }
+}

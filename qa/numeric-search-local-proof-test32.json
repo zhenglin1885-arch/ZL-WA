@@ -1,0 +1,58 @@
+{
+  "commit": "d7b01b4f00531f1402812e1f3b1d65cbd2f10014",
+  "typecheck": true,
+  "lint": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "unitTests": {
+    "passed": 1094,
+    "skipped": 2,
+    "suitesPassed": 95,
+    "total": 1096
+  },
+  "build": true,
+  "browser": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reply",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "groups",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reactions",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "reportedCaseProvided": false,
+  "realAccountVerified": false,
+  "packaged": false
+}
