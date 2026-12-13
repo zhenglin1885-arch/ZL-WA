@@ -185,6 +185,7 @@ export interface BulkDelivery {
   revokeError?: string;
   revokedAt?: string;
   startedAt?: string;
+  elapsedMs?: number;
   checkedAt?: string;
   checkError?: string;
   editedText?: string;

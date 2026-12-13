@@ -78,16 +78,12 @@ describe('jsUtils', () => {
   });
 
   describe('cleanseJSObject', () => {
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('throws error for undefined input', () => {
-      const result = jsUtils.cleanseJSObject();
-      expect(result).toThrow();
+    it('rejects undefined because it has no JSON representation', () => {
+      expect(() => jsUtils.cleanseJSObject()).toThrow(SyntaxError);
     });
 
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('throws error for null input', () => {
-      const result = jsUtils.cleanseJSObject(null);
-      expect(result).toThrow();
+    it('preserves null as a valid JSON value', () => {
+      expect(jsUtils.cleanseJSObject(null)).toBeNull();
     });
 
     it('returns cloned object for valid input', () => {

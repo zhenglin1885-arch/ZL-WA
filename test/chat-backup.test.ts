@@ -659,6 +659,41 @@ test('does not follow date-folder links or remove unrelated, invalid, or incompl
     expect(existsSync(join(root, name))).toBe(true);
 });
 
+test.each(['extra', 'edited'])(
+  'preserves %s files inside generated expired snapshots',
+  async kind => {
+    const store = create();
+    const old = new Date(2026, 10, 1).getTime();
+    store.configure({
+      ...store.config,
+      retentionDays: 0,
+      cleanOldExports: true,
+    });
+    store.ingest('account', packet(old));
+    await store.export('2026-11-01', true, old);
+    const folder = join(dir, 'exports', 'Account-456789', '2026-11-01');
+    const file = join(
+      folder,
+      kind === 'extra'
+        ? 'personal.txt'
+        : readdirSync(folder).find(name => name !== '目录.html')!,
+    );
+    writeFileSync(file, 'keep me');
+    await create().export('2026-11-20', true, new Date(2026, 10, 20).getTime());
+    expect(readFileSync(file, 'utf8')).toBe('keep me');
+    expect(existsSync(join(folder, '目录.html'))).toBe(true);
+  },
+);
+test('re-exports unchanged data to a newly selected folder', async () => {
+  const store = create();
+  const now = Date.now();
+  store.configure({ ...store.config, time: '00:00' });
+  store.ingest('account', packet(now));
+  await store.catchUp(now);
+  store.configure({ ...store.config, directory: join(dir, 'new') });
+  await store.catchUp(now);
+  expect(existsSync(join(dir, 'new', '目录.html'))).toBe(true);
+});
 test('reports cleanup failure while retaining the successfully generated new snapshot', async () => {
   const store = create();
   store.configure({ ...store.config, retentionDays: 0 });

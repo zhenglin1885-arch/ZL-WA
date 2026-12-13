@@ -278,41 +278,44 @@ export async function sendBulkMessage(
       throw new Error('引用消息不属于当前聊天，未发送语音');
     options.quotedMsg = compose.quotedMessageId;
   }
+  const idOf = (id: any): string => {
+    if (typeof id === 'string') return id;
+    if (id?._serialized) return id._serialized;
+    if (id?.user && id?.server) return `${id.user}@${id.server}`;
+    const value = id?.toString?.();
+    if (value && value !== '[object Object]') return value;
+    try {
+      const Key = wpp.whatsapp?.MsgKey;
+      return id?.remote && id?.id && Key ? new Key(id).toString() : '';
+    } catch {
+      return '';
+    }
+  };
+  const owner = spec.targets.find(r => r.id === chatId)?.ownerId;
+  const own = () => {
+    let prefs: any;
+    try {
+      prefs = (window as any).require?.('WAWebUserPrefsMeUser');
+    } catch {
+      /* WPP fallback. */
+    }
+    return [
+      () => prefs?.getMaybeMePnUser?.(),
+      () => prefs?.getMaybeMeLidUser?.(),
+      () => wpp.conn?.getMyUserWid?.(),
+      () => wpp.conn?.getMyUserLid?.(),
+    ].some(read => {
+      try {
+        return idOf(read()).replace(/:\d+@/, '@') === owner;
+      } catch {
+        return false;
+      }
+    });
+  };
+  const checkOwner = () => {
+    if (owner && !own()) throw new Error('账号登录身份已变化，未发送');
+  };
   if (spec.reply) {
-    const idOf = (id: any): string => {
-      if (typeof id === 'string') return id;
-      if (id?._serialized) return id._serialized;
-      if (id?.user && id?.server) return `${id.user}@${id.server}`;
-      const value = id?.toString?.();
-      if (value && value !== '[object Object]') return value;
-      try {
-        const Key = wpp.whatsapp?.MsgKey;
-        return id?.remote && id?.id && Key ? new Key(id).toString() : '';
-      } catch {
-        return '';
-      }
-    };
-    const owner = spec.targets.find(r => r.id === chatId)?.ownerId;
-    const own = () => {
-      let prefs: any;
-      try {
-        prefs = (window as any).require?.('WAWebUserPrefsMeUser');
-      } catch {
-        /* WPP fallback. */
-      }
-      return [
-        () => prefs?.getMaybeMePnUser?.(),
-        () => prefs?.getMaybeMeLidUser?.(),
-        () => wpp.conn?.getMyUserWid?.(),
-        () => wpp.conn?.getMyUserLid?.(),
-      ].some(read => {
-        try {
-          return idOf(read()).replace(/:\d+@/, '@') === owner;
-        } catch {
-          return false;
-        }
-      });
-    };
     if (!owner || !own())
       throw new Error('账号登录身份已变化，请重新选择回复账号');
     if (!wpp.chat.getMessages || !wpp.chat.getMessageById)
@@ -658,6 +661,7 @@ export async function sendBulkMessage(
     }
   };
   let result: any;
+  checkOwner();
   assertTextAllowed();
   if (spec.type === 'text') {
     try {
@@ -790,6 +794,7 @@ export async function sendBulkMessage(
         addEvenWhilePreparing: false,
       };
       assertCompose();
+      checkOwner();
       assertTextAllowed();
       const sent = await (prep.sendToChat.length === 1
         ? prep.sendToChat({ chat, options: sendOptions })

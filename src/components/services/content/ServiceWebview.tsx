@@ -355,8 +355,9 @@ class ServiceWebview extends Component<IProps> {
       this.webview?.view === view &&
       this.accountDocumentEpoch === accountDocumentEpoch;
     try {
-      const snapshot = await view.executeJavaScript(
-        `(async()=>{(${configureNativeConnection.toString()})();if(${Boolean(service.isActive)})(${configurePairingDiagnostics.toString()})();const surface=(${readWhatsAppPageHealth.toString()})();const snapshot=await (${readWhatsAppSnapshot.toString()})(${Boolean(service.accountSnapshot?.avatar)},surface);return {...snapshot,pageHealth:surface.state,pageRecovery:surface.recoveryRecommended};})()`,
+      const expectedTheme = this.lastAccountTheme ? 'dark' : 'light';
+      const { themeReady, ...snapshot } = await view.executeJavaScript(
+        `(async()=>{(${configureNativeConnection.toString()})();if(${Boolean(service.isActive)})(${configurePairingDiagnostics.toString()})();const surface=(${readWhatsAppPageHealth.toString()})();const snapshot=await (${readWhatsAppSnapshot.toString()})(${Boolean(service.accountSnapshot?.avatar)},surface);return {...snapshot,themeReady:[document.documentElement,document.body].every(el=>el?.classList.contains('${expectedTheme}') && el.style.colorScheme==='${expectedTheme}'),pageHealth:surface.state,pageRecovery:surface.recoveryRecommended};})()`,
       );
       if (!current()) return;
       if (snapshot.pageHealth)
@@ -398,12 +399,12 @@ class ServiceWebview extends Component<IProps> {
       const dark = Boolean(
         stores?.ui?.isDarkThemeActive || service.isDarkModeEnabled,
       );
-      if (this.lastAccountTheme !== dark) {
-        await view.executeJavaScript(
+      if (this.lastAccountTheme !== dark || themeReady === false) {
+        const applied = await view.executeJavaScript(
           `(${applyWhatsAppTheme.toString()})(${dark})`,
         );
         if (!current()) return;
-        this.lastAccountTheme = dark;
+        this.lastAccountTheme = applied === true ? dark : undefined;
       }
       if (snapshot.status === 'online' && service.isActive)
         await configureTranslation(

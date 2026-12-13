@@ -57,6 +57,10 @@ export function startTranslations(stores: RealStores): () => void {
   bulk.start();
   let stopped = false;
   const running = new Set<string>();
+  const installed = new WeakSet<TranslationView>();
+  // The host can survive a webview navigation and vice versa. A new runtime
+  // always installs its own functions, and a new document requests a reinstall.
+  const install = `window.__zlTranslationPoll = config => ({jobs:(${translationTick.toString()})(config),cache:(${translationCacheRequests.toString()})()})`;
   const pending = new Map<
     string,
     {
@@ -90,12 +94,24 @@ export function startTranslations(stores: RealStores): () => void {
     try {
       const c = await getTools(service.id);
       if (stopped || service.webview !== view) return;
-      const frame:
-        | TranslationRequest[]
-        | { jobs: TranslationRequest[]; cache: TranslationCacheBatch | null } =
-        await view.executeJavaScript(
-          `(()=>{const jobs=(${translationTick.toString()})(${JSON.stringify({ ...c.translation, textColor: stores.settings.app.translationTextColor })});return {jobs,cache:(${translationCacheRequests.toString()})()};})()`,
+      const config = JSON.stringify({
+        ...c.translation,
+        textColor: stores.settings.app.translationTextColor,
+      });
+      const poll = (setup: boolean) =>
+        view.executeJavaScript(
+          setup
+            ? `(${install})(${config})`
+            : `typeof window.__zlTranslationPoll==='function' ? window.__zlTranslationPoll(${config}) : null`,
         );
+      let frame:
+        | TranslationRequest[]
+        | { jobs: TranslationRequest[]; cache: TranslationCacheBatch | null }
+        | null = await poll(!installed.has(view));
+      if (frame === null && !stopped && service.webview === view)
+        frame = await poll(true);
+      if (!frame) return;
+      installed.add(view);
       const jobs = Array.isArray(frame) ? frame : frame.jobs;
       if (stopped || service.webview !== view) {
         for (const job of jobs) cancelGuest(view, job);
@@ -242,7 +258,8 @@ export function startTranslations(stores: RealStores): () => void {
     }
   };
   const timer = setInterval(() => {
-    for (const service of stores.services.all) void tick(service);
+    const { active } = stores.services;
+    if (active) void tick(active);
   }, 400);
   return () => {
     stopped = true;

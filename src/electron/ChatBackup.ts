@@ -4,8 +4,10 @@ import {
   createDecipheriv,
   randomBytes,
   createHash,
+  type Hash,
 } from 'node:crypto';
 import {
+  createReadStream,
   existsSync,
   readFileSync,
   readdirSync,
@@ -16,7 +18,14 @@ import {
   statSync,
   lstatSync,
 } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import {
+  type FileHandle,
+  open,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   backupDay,
@@ -50,6 +59,10 @@ interface Meta {
   bytes: number;
   revision: number;
 }
+const append = async (handle: FileHandle, hash: Hash, html: string) => {
+  hash.update(html);
+  await handle.writeFile(html);
+};
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');
 const escape = (v: unknown) =>
   String(v ?? '')
@@ -322,6 +335,7 @@ export default class ChatBackup {
     const removed: string[] = [];
     const expired: string[] = [];
     const previous = this.metas;
+    if (!Object.values(previous).some(meta => meta.day < day)) return;
     const next = { ...previous };
     for (const [key, meta] of Object.entries(previous)) {
       if (meta.day >= day) continue;
@@ -335,7 +349,6 @@ export default class ChatBackup {
       // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- Remove an indexed expired shard only.
       delete next[key];
     }
-    if (expired.length === 0) return;
     this.metas = next;
     try {
       this.saveIndex();
@@ -357,6 +370,10 @@ export default class ChatBackup {
         if (!remaining.has(image) && existsSync(join(this.root, image)))
           unlinkSync(join(this.root, image));
     }
+  }
+
+  private manifestPath(directory: string) {
+    return join(this.root, `snapshot-${digest(directory)}.manifest`);
   }
 
   private async cleanExportFolder(
@@ -385,22 +402,38 @@ export default class ChatBackup {
       )
         continue;
       const directory = join(account, entry.name);
-      const index = join(directory, '目录.html');
-      // Delete complete program-generated snapshots only; do not follow links
-      // or remove unrelated, unfinished, or manually created date directories.
+      const manifest = this.manifestPath(directory);
+      // Legacy, mixed and hand-edited snapshots must never be removed recursively.
+      if (!existsSync(manifest)) continue;
+      const files: Record<string, string> = JSON.parse(
+        this.unseal(await readFile(manifest)).toString(),
+      );
+      const entries = readdirSync(directory, { withFileTypes: true });
       if (
-        !existsSync(index) ||
-        !lstatSync(index).isFile() ||
-        lstatSync(index).isSymbolicLink() ||
-        !readFileSync(index, 'utf8').includes('<title>聊天记录目录</title>')
+        !files['目录.html'] ||
+        entries.length !== Object.keys(files).length ||
+        entries.some(file => !file.isFile() || !Object.hasOwn(files, file.name))
       )
         continue;
-      await rm(directory, { recursive: true, force: true });
+      let intact = true;
+      for (const file of entries) {
+        const hash = createHash('sha256');
+        for await (const chunk of createReadStream(join(directory, file.name)))
+          hash.update(chunk);
+        if (hash.digest('hex') !== files[file.name]) {
+          intact = false;
+          break;
+        }
+      }
+      if (!intact) continue;
+      for (const file of entries) await rm(join(directory, file.name));
+      await rmdir(directory);
+      await rm(manifest);
     }
   }
 
   private revision(day: string) {
-    return `account-html-cumulative-v3:${digest(
+    return `account-html-cumulative-v4:${digest(this.config.directory)}:${digest(
       JSON.stringify(
         Object.entries(this.metas)
           .filter(([, m]) => day === 'all' || m.day <= day)
@@ -514,8 +547,12 @@ export default class ChatBackup {
       mkdirSync(join(target, folder), { recursive: true });
       foldersByAccount.set(identity, folder);
     }
-    const accounts = new Map<string, { name: string; links: string[] }>();
+    const accounts = new Map<
+      string,
+      { name: string; links: string[]; files: Record<string, string> }
+    >();
     for (const [key, { shard, messages }] of chats) {
+      chats.delete(key); // Release each conversation after its HTML has been written.
       const folder = foldersByAccount.get(
         `${shard.accountId}:${shard.ownerId}`,
       )!;
@@ -523,47 +560,73 @@ export default class ChatBackup {
       const account = accounts.get(folder) || {
         name: profiles.get(`${shard.accountId}:${shard.ownerId}`)!.accountName,
         links: [],
+        files: {} as Record<string, string>,
       };
       accounts.set(folder, account);
       mkdirSync(join(target, folder, period), { recursive: true });
-      const rows: string[] = [];
-      for (const [index, m] of messages
-        .sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
-        .entries()) {
-        if (index % 25 === 0)
-          await new Promise<void>(resolve => {
-            setImmediate(resolve);
-          });
-        let image = '';
-        if (m.image) {
-          const data = this.unseal(readFileSync(join(this.root, m.image)));
-          const mime = m.image.slice(m.image.lastIndexOf('.') + 1);
-          image = `<p><img loading="lazy" src="data:image/${mime};base64,${data.toString('base64')}" alt="聊天图片"></p>`;
-        } else if (m.hasImage)
-          image = '<p><small>图片在网页端尚未下载或未能保存</small></p>';
-        rows.push(
-          `<article class="message ${m.outgoing ? 'out' : ''}"><small>${escape(m.sender)} · ${escape(new Date(m.time).toLocaleString('zh-CN'))}</small><div>${escape(m.text)}</div>${image}${m.translation ? `<div class="translation">${escape(m.translation)}</div>` : ''}</article>`,
-        );
+      const path = join(target, folder, period, name);
+      const temporary = `${path}.tmp-${randomBytes(8).toString('hex')}`;
+      const hash = createHash('sha256');
+      const handle = await open(temporary, 'wx', 0o600);
+
+      try {
+        try {
+          const prefix = page(
+            shard.chatName,
+            `<header><a href="目录.html">← 目录</a><h1>${escape(shard.chatName)}</h1><div>${escape(account.name)} · ${escape(shard.chatId)} · ${messages.length} 条消息</div></header>`,
+          );
+          await append(handle, hash, prefix.slice(0, -'</body></html>'.length));
+          let buffer = '';
+          for (const [index, m] of messages
+            .sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+            .entries()) {
+            if (index % 25 === 0)
+              await new Promise<void>(resolve => {
+                setImmediate(resolve);
+              });
+            let image = '';
+            if (m.image) {
+              const data = this.unseal(
+                await readFile(join(this.root, m.image)),
+              );
+              const mime = m.image.slice(m.image.lastIndexOf('.') + 1);
+              image = `<p><img loading="lazy" src="data:image/${mime};base64,${data.toString('base64')}" alt="聊天图片"></p>`;
+            } else if (m.hasImage)
+              image = '<p><small>图片在网页端尚未下载或未能保存</small></p>';
+            buffer += `<article class="message ${m.outgoing ? 'out' : ''}"><small>${escape(m.sender)} · ${escape(new Date(m.time).toLocaleString('zh-CN'))}</small><div>${escape(m.text)}</div>${image}${m.translation ? `<div class="translation">${escape(m.translation)}</div>` : ''}</article>`;
+            if (buffer.length >= 65_536) {
+              await append(handle, hash, buffer);
+              buffer = '';
+            }
+          }
+          await append(handle, hash, `${buffer}</body></html>`);
+        } finally {
+          await handle.close();
+        }
+        await rename(temporary, path);
+      } catch (error) {
+        await rm(temporary, { force: true }).catch(() => {});
+        throw error;
       }
-      this.write(
-        join(target, folder, period, name),
-        page(
-          shard.chatName,
-          `<header><a href="目录.html">← 目录</a><h1>${escape(shard.chatName)}</h1><div>${escape(account.name)} · ${escape(shard.chatId)} · ${messages.length} 条消息</div></header>${rows.join('')}`,
-        ),
-      );
+      account.files[name] = hash.digest('hex');
       account.links.push(
         `<li><a href="${escape(encodeURIComponent(name))}">${escape(shard.chatName)}</a> <small>${messages.length} 条消息</small></li>`,
       );
     }
     for (const [folder, account] of accounts) {
-      this.write(
-        join(target, folder, period, '目录.html'),
-        page(
-          '聊天记录目录',
-          `<header><a href="../目录.html">← 账号目录</a><h1>${escape(account.name)}</h1><p>${escape(label)} · ${account.links.length} 个对话</p><small>文字、译文和图片均嵌入 HTML，可离线查看。</small></header><ul>${account.links.join('')}</ul>`,
-        ),
+      const directory = join(target, folder, period);
+      const indexHtml = page(
+        '聊天记录目录',
+        `<header><a href="../目录.html">← 账号目录</a><h1>${escape(account.name)}</h1><p>${escape(label)} · ${account.links.length} 个对话</p><small>文字、译文和图片均嵌入 HTML，可离线查看。</small></header><ul>${account.links.join('')}</ul>`,
       );
+      this.write(join(directory, '目录.html'), indexHtml);
+      if (selection !== 'all') {
+        account.files['目录.html'] = digest(indexHtml);
+        this.write(
+          this.manifestPath(directory),
+          this.seal(Buffer.from(JSON.stringify(account.files))),
+        );
+      }
       if (automatic && this.config.cleanOldExports) {
         try {
           await this.cleanExportFolder(target, folder, period, now);
@@ -630,7 +693,8 @@ export default class ChatBackup {
     const day = backupDay(d.getTime());
     if (
       Object.values(this.metas).some(meta => meta.day <= day) &&
-      this.exported[day] !== this.revision(day)
+      (this.exported[day] !== this.revision(day) ||
+        !existsSync(join(this.config.directory, '目录.html')))
     )
       await this.export(day, true, now);
   }

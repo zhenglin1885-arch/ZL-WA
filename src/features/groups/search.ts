@@ -52,18 +52,19 @@ interface SearchFields {
   id: string;
   isGroup?: boolean;
 }
-export function createGroupSearch(query: string) {
+// Cache only while a source row is alive. Renames invalidate the derived title.
+const titles = new WeakMap<object, { name: string; title: string }>();
+export function createGroupSearch(query: string, includeShortIds = true) {
   const term = normalizeGroupSearch(query);
   const shortNumber = /^\d{1,2}$/.test(term);
   const numberToken = shortNumber
     ? new RegExp(`(^|\\D)${term}(?!\\d)`)
     : undefined;
   const privateTerm = query.trim().toLowerCase();
-  const rank = ({
-    name,
-    id,
-    isGroup = true,
-  }: SearchFields): number | undefined => {
+  const rank = (
+    { name, id, isGroup = true }: SearchFields,
+    row?: unknown,
+  ): number | undefined => {
     if (!isGroup)
       return `${name} ${id}`.toLowerCase().includes(privateTerm)
         ? shortNumber
@@ -71,25 +72,35 @@ export function createGroupSearch(query: string) {
           : 0
         : undefined;
     if (!term) return 0;
-    const title = normalizeGroupSearch(name);
+    const source = row && typeof row === 'object' ? row : undefined;
+    const cached = source && titles.get(source);
+    const title =
+      cached?.name === name ? cached.title : normalizeGroupSearch(name);
+    if (source && cached?.name !== name) titles.set(source, { name, title });
     if (!shortNumber)
-      return normalizeGroupSearch(`${name} ${id}`).includes(term)
+      return title.includes(term) ||
+        (term.includes(' ')
+          ? normalizeGroupSearch(`${name} ${id}`).includes(term)
+          : normalizeGroupSearch(id).includes(term))
         ? 0
         : undefined;
     if (title === term) return 0;
     if (numberToken!.test(title)) return 1;
     if (title.includes(term)) return 2;
-    return normalizeGroupSearch(id).includes(term) ? 3 : undefined;
+    return includeShortIds && normalizeGroupSearch(id).includes(term)
+      ? 3
+      : undefined;
   };
   return {
+    shortNumber,
     matches: (name: string, id: string) => rank({ name, id }) !== undefined,
     filterRows<T>(rows: readonly T[], fields: (row: T) => SearchFields): T[] {
       const buckets: T[][] = [[], [], [], []];
       for (const row of rows) {
-        const score = rank(fields(row));
+        const score = rank(fields(row), row);
         if (score !== undefined) buckets[score].push(row);
       }
-      return buckets.flat();
+      return [...buckets[0], ...buckets[1], ...buckets[2], ...buckets[3]];
     },
   };
 }

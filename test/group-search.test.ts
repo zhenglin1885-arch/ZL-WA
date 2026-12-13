@@ -143,3 +143,11 @@ describe('group name and id search', () => {
     ).toEqual(privateRows);
   });
 });
+
+it('can limit short numeric group searches to names without hiding long IDs', () => {
+  const id = '120363001234@g.us';
+  expect(createGroupSearch('12', false).matches('Alpha', id)).toBe(false);
+  expect(createGroupSearch('12', true).matches('Alpha', id)).toBe(true);
+  expect(createGroupSearch('⑫', false).matches('Group 12', id)).toBe(true);
+  expect(createGroupSearch('120363', false).matches('Alpha', id)).toBe(true);
+});

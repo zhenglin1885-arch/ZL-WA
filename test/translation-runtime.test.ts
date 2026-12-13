@@ -237,3 +237,33 @@ it.each([false, true])(
     ).toBe(!failure);
   },
 );
+
+it('reuses guest polling code until the active document is replaced', async () => {
+  ipcRenderer.invoke.mockResolvedValue(defaultTools());
+  const executeJavaScript = jest
+    .fn()
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce([]);
+  const service = {
+    id: 'guest-poll-test',
+    recipe: { id: 'whatsapp' },
+    webview: { executeJavaScript },
+  };
+  const stop = startTranslations({
+    services: { all: [service], active: service },
+    settings: { app: {} },
+  } as any);
+  try {
+    await jest.advanceTimersByTimeAsync(1200);
+    const scripts = executeJavaScript.mock.calls.map(call => call[0]);
+    expect(scripts).toHaveLength(4);
+    expect(scripts[0]).toContain('window.__zlTranslationPoll =');
+    expect(scripts[1].length).toBeLessThan(scripts[0].length / 5);
+    expect(scripts[2]).toBe(scripts[1]);
+    expect(scripts[3]).toBe(scripts[0]);
+  } finally {
+    stop();
+  }
+});

@@ -10,6 +10,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { RealStores } from '../../stores';
 import { normalizeAccountConfig } from '../accounts/state';
 import { getGroupRuntime } from './runtime';
+import GroupList from './GroupList';
 import { createGroupSearch } from './search';
 import {
   parseGroupLinks,
@@ -170,6 +171,9 @@ export default observer(function GroupTools({
   useEffect(() => {
     let cancelled = false;
     const targets: typeof chosen = JSON.parse(chosenKey);
+    setAccountFilter(current =>
+      targets.some(a => a.accountId === current) ? current : '',
+    );
     setGroups([]);
     setSelected([]);
     if (mode === 'join' || targets.length === 0) {
@@ -210,16 +214,26 @@ export default observer(function GroupTools({
       config.accounts[s.id]?.nickname,
     ].some(v => v?.toLowerCase().includes(accountSearch.toLowerCase())),
   );
-  const groupSearchMatcher = createGroupSearch(groupSearch);
-  const visibleGroups = groupSearchMatcher.filterRows(
+  const [includeIds, setIncludeIds] = useState(false);
+  const selectedSet = new Set(selected);
+  const groupSearchMatcher = createGroupSearch(groupSearch, includeIds);
+  const matchedGroups = groupSearchMatcher.filterRows(
     groups.filter(
       g =>
         (mode !== 'speech' || g.admin) &&
-        (!accountFilter || g.accountId === accountFilter) &&
-        (!speechFilter || (speechFilter === 'mute') === g.announce),
+        (!accountFilter || g.accountId === accountFilter),
     ),
     g => ({ name: g.name, id: g.target }),
   );
+  const muted = matchedGroups.reduce(
+    (count, g) => count + Number(g.announce === true),
+    0,
+  );
+  const visibleGroups = speechFilter
+    ? matchedGroups.filter(g => (speechFilter === 'mute') === g.announce)
+    : matchedGroups;
+  const visibleIds = new Set(visibleGroups.map(g => key(g)));
+  const selectedVisible = selected.filter(id => visibleIds.has(id)).length;
   const batch =
     queue.state.batches.find(b => b.mode === mode && b.id === recordId) ||
     queue.state.batches.find(b => b.mode === mode);
@@ -240,7 +254,7 @@ export default observer(function GroupTools({
         )
       : groups.filter(
           g =>
-            selected.includes(key(g)) &&
+            selectedSet.has(key(g)) &&
             chosen.some(
               a => a.accountId === g.accountId && a.ownerId === g.ownerId,
             ),
@@ -560,9 +574,23 @@ export default observer(function GroupTools({
                     aria-label="搜索群组"
                     placeholder="搜索群名 / 群编号"
                     value={groupSearch}
-                    onChange={e => setGroupSearch(e.target.value)}
+                    onChange={e => {
+                      setIncludeIds(false);
+                      setGroupSearch(e.target.value);
+                    }}
                   />
                 </div>
+                {groupSearchMatcher.shortNumber && (
+                  <label className="zl-id-option" htmlFor={`${uid}-short-id`}>
+                    <input
+                      type="checkbox"
+                      id={`${uid}-short-id`}
+                      checked={includeIds}
+                      onChange={event => setIncludeIds(event.target.checked)}
+                    />
+                    同时匹配群 ID
+                  </label>
+                )}
                 {mode === 'speech' && (
                   <div className="group-tools-tabs zl-segmented">
                     {[
@@ -577,16 +605,11 @@ export default observer(function GroupTools({
                         onClick={() => setSpeechFilter(value)}
                       >
                         {label}{' '}
-                        {
-                          groups.filter(
-                            g =>
-                              (mode !== 'speech' || g.admin) &&
-                              (!accountFilter ||
-                                g.accountId === accountFilter) &&
-                              groupSearchMatcher.matches(g.name, g.target) &&
-                              (!value || (value === 'mute') === g.announce),
-                          ).length
-                        }
+                        {value === 'mute'
+                          ? muted
+                          : value === 'open'
+                            ? matchedGroups.length - muted
+                            : matchedGroups.length}
                       </button>
                     ))}
                   </div>
@@ -601,7 +624,7 @@ export default observer(function GroupTools({
                     disabled={active || loading || matchingLinks}
                     checked={
                       visibleGroups.length > 0 &&
-                      visibleGroups.every(g => selected.includes(key(g)))
+                      visibleGroups.every(g => selectedSet.has(key(g)))
                     }
                     onChange={e =>
                       setSelected(
@@ -612,61 +635,73 @@ export default observer(function GroupTools({
                                 ...visibleGroups.map(g => key(g)),
                               ]),
                             ]
-                          : selected.filter(
-                              id => !visibleGroups.some(g => key(g) === id),
-                            ),
+                          : selected.filter(id => !visibleIds.has(id)),
                       )
                     }
                   />
-                  全选（{selected.length}/{visibleGroups.length}）
+                  全选当前列表（{selectedVisible}/{visibleGroups.length}）
+                  {selected.length > selectedVisible && (
+                    <strong>
+                      另有 {selected.length - selectedVisible} 个已选群被隐藏
+                    </strong>
+                  )}
                 </label>
-                <div className="group-tools-list zl-group-list">
-                  {loading ? (
-                    <p role="status">正在读取并核验群组…</p>
-                  ) : (
-                    visibleGroups.map(g => (
-                      <label
-                        className="group-tools-check group-tools-group"
-                        key={key(g)}
-                        data-account-id={g.accountId}
-                        title={g.target}
-                        data-group-id={g.target}
-                        htmlFor={`${uid}-group-${key(g)}`}
-                      >
-                        <input
-                          type="checkbox"
-                          id={`${uid}-group-${key(g)}`}
-                          disabled={active || matchingLinks}
-                          checked={selected.includes(key(g))}
-                          onChange={e =>
-                            setSelected(
-                              e.target.checked
-                                ? [...selected, key(g)]
-                                : selected.filter(id => id !== key(g)),
-                            )
-                          }
-                        />
-                        <span>
-                          <strong>{g.name}</strong>
-                          <small>
-                            {g.accountName} ·{' '}
-                            {g.announce ? '仅管理员可发言' : '所有成员可发言'}
-                          </small>
-                        </span>
-                      </label>
-                    ))
+                <GroupList
+                  rows={visibleGroups}
+                  resetKey={JSON.stringify([
+                    chosenKey,
+                    groupSearch,
+                    accountFilter,
+                    includeIds,
+                    speechFilter,
+                  ])}
+                  empty={
+                    loading ? (
+                      <p role="status">正在读取并核验群组…</p>
+                    ) : (
+                      <div className="zl-empty">
+                        <strong>暂无群组</strong>
+                        <p>
+                          {chosen.length === 0
+                            ? '请先选择 WhatsApp 账号，再点击刷新群组'
+                            : '暂无符合条件的群组，可点击刷新群组重试'}
+                        </p>
+                      </div>
+                    )
+                  }
+                >
+                  {g => (
+                    <label
+                      className="group-tools-check group-tools-group"
+                      key={key(g)}
+                      data-account-id={g.accountId}
+                      title={g.target}
+                      data-group-id={g.target}
+                      htmlFor={`${uid}-group-${key(g)}`}
+                    >
+                      <input
+                        type="checkbox"
+                        id={`${uid}-group-${key(g)}`}
+                        disabled={active || matchingLinks}
+                        checked={selectedSet.has(key(g))}
+                        onChange={e =>
+                          setSelected(
+                            e.target.checked
+                              ? [...selected, key(g)]
+                              : selected.filter(id => id !== key(g)),
+                          )
+                        }
+                      />
+                      <span>
+                        <strong>{g.name}</strong>
+                        <small>
+                          {g.accountName} ·{' '}
+                          {g.announce ? '仅管理员可发言' : '所有成员可发言'}
+                        </small>
+                      </span>
+                    </label>
                   )}
-                  {!loading && visibleGroups.length === 0 && (
-                    <div className="zl-empty">
-                      <strong>暂无群组</strong>
-                      <p>
-                        {chosen.length === 0
-                          ? '请先选择 WhatsApp 账号，再点击刷新群组'
-                          : '暂无符合条件的群组，可点击刷新群组重试'}
-                      </p>
-                    </div>
-                  )}
-                </div>
+                </GroupList>
               </>
             )}
           </section>

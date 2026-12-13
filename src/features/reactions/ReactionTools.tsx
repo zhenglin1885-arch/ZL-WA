@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { RealStores } from '../../stores';
 import { normalizeAccountConfig } from '../accounts/state';
 import type { GroupChoice } from '../groups/types';
+import GroupList from '../groups/GroupList';
 import { createGroupSearch } from '../groups/search';
 import { getGroupRuntime, getReactionRuntime } from './runtime';
 import { prepareReactionImage } from './image';
@@ -124,7 +125,11 @@ export default observer(function ReactionTools({
     setPreview([]);
     setGroups([]);
     const targets: typeof chosen = JSON.parse(chosenKey);
+    setAccountFilter(current =>
+      targets.some(a => a.accountId === current) ? current : '',
+    );
     if (targets.length === 0) {
+      setSelected([]);
       setReading(false);
       return () => {
         cancelled = true;
@@ -144,7 +149,8 @@ export default observer(function ReactionTools({
       }
       if (cancelled) return;
       setGroups(rows);
-      setSelected(old => old.filter(id => rows.some(g => g.target === id)));
+      const available = new Set(rows.map(g => g.target));
+      setSelected(old => old.filter(id => available.has(id)));
       setNotice(errors.join('\n'));
       setReading(false);
     })();
@@ -179,13 +185,16 @@ export default observer(function ReactionTools({
     }
     return [...rows.values()];
   }, [groups]);
-  const groupSearchMatcher = createGroupSearch(groupSearch);
+  const [includeIds, setIncludeIds] = useState(false);
+  const selectedSet = new Set(selected);
+  const groupSearchMatcher = createGroupSearch(groupSearch, includeIds);
   const visibleGroups = groupSearchMatcher.filterRows(
     groupRows.filter(
       g => !accountFilter || g.members.some(m => m.accountId === accountFilter),
     ),
     g => ({ name: g.name, id: g.id }),
   );
+  const visibleIds = new Set(visibleGroups.map(g => g.id));
   const visibleAccounts = online.filter(s =>
     [
       s.accountSnapshot.nickname,
@@ -203,7 +212,7 @@ export default observer(function ReactionTools({
     row => row.messageId && !row.error,
   ).length;
   const visiblePreview = expandedPreview ? preview : preview.slice(0, 10);
-  const selectedKey = JSON.stringify(targets);
+  const selectedKey = useMemo(() => JSON.stringify(targets), [targets]);
   useEffect(() => {
     generation.current += 1;
     setPreview([]);
@@ -458,9 +467,23 @@ export default observer(function ReactionTools({
               aria-label="搜索点赞群组"
               placeholder="搜索群名 / 群编号"
               value={groupSearch}
-              onChange={e => setGroupSearch(e.target.value)}
+              onChange={e => {
+                setIncludeIds(false);
+                setGroupSearch(e.target.value);
+              }}
             />
           </div>
+          {groupSearchMatcher.shortNumber && (
+            <label className="zl-id-option" htmlFor={`${uid}-short-id`}>
+              <input
+                type="checkbox"
+                id={`${uid}-short-id`}
+                checked={includeIds}
+                onChange={event => setIncludeIds(event.target.checked)}
+              />
+              同时匹配群 ID
+            </label>
+          )}
           <label className="group-tools-check" htmlFor={`${uid}-all-groups`}>
             <input
               type="checkbox"
@@ -468,7 +491,7 @@ export default observer(function ReactionTools({
               disabled={locked || reading || visibleGroups.length === 0}
               checked={
                 visibleGroups.length > 0 &&
-                visibleGroups.every(g => selected.includes(g.id))
+                visibleGroups.every(g => selectedSet.has(g.id))
               }
               onChange={e =>
                 selectGroups(
@@ -479,16 +502,28 @@ export default observer(function ReactionTools({
                           ...visibleGroups.map(g => g.id),
                         ]),
                       ]
-                    : selected.filter(
-                        id => !visibleGroups.some(g => g.id === id),
-                      ),
+                    : selected.filter(id => !visibleIds.has(id)),
                 )
               }
             />
             已选 {selected.length} 个群组 · {targets.length} 个账号群组对象
           </label>
-          <div className="group-tools-list zl-group-list">
-            {visibleGroups.map(g => (
+          <GroupList
+            rows={visibleGroups}
+            resetKey={JSON.stringify([
+              chosenKey,
+              groupSearch,
+              accountFilter,
+              includeIds,
+            ])}
+            empty={
+              <div className="zl-empty">
+                <strong>暂无群组</strong>
+                <p>先选择账号，再刷新群组。</p>
+              </div>
+            }
+          >
+            {g => (
               <label
                 key={g.id}
                 className="group-tools-check group-tools-group"
@@ -501,7 +536,7 @@ export default observer(function ReactionTools({
                   id={`${uid}-group-${g.id}`}
                   aria-label={`选择群组 ${g.name}`}
                   disabled={locked || reading}
-                  checked={selected.includes(g.id)}
+                  checked={selectedSet.has(g.id)}
                   onChange={e =>
                     selectGroups(
                       e.target.checked
@@ -517,14 +552,8 @@ export default observer(function ReactionTools({
                   </small>
                 </span>
               </label>
-            ))}
-            {visibleGroups.length === 0 && (
-              <div className="zl-empty">
-                <strong>暂无群组</strong>
-                <p>先选择账号，再刷新群组。</p>
-              </div>
             )}
-          </div>
+          </GroupList>
         </section>
         <section className="reaction-rules">
           <div className="reaction-scroll">

@@ -1,7 +1,7 @@
 /* eslint-disable no-void -- UI operations catch and display asynchronous errors. */
 import { ipcRenderer } from 'electron';
 import { observer } from 'mobx-react';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -25,6 +25,7 @@ import {
   type GroupPresetSlot,
   type GroupPresetOwner,
 } from './groupPresets';
+import GroupList from '../groups/GroupList';
 import { createGroupSearch } from '../groups/search';
 import BulkHistory from './BulkHistory';
 import BulkMediaPreview from './BulkMediaPreview';
@@ -56,6 +57,7 @@ const BulkSend = observer(
     replyMode?: boolean;
     initialRecipients?: Recipient[];
   }) => {
+    const uid = useId();
     const presetMode = replyMode ? 'reply' : 'bulk';
     const preferencesChannel = replyMode
       ? 'account-tools-reply-preferences'
@@ -225,6 +227,7 @@ const BulkSend = observer(
       setPresetMenu(undefined);
       if (previousIdentity.current === identityKey) return;
       previousIdentity.current = identityKey;
+      setConfirm(undefined);
       generation.current += 1;
       setLoading(false);
       setPresetBusy(false);
@@ -240,12 +243,13 @@ const BulkSend = observer(
         .includes(accountSearch.trim().toLowerCase()),
     );
     const key = (r: Recipient) => `${r.accountId}:${r.id}`;
+    const accountMap = new Map(online.map(service => [service.id, service]));
     const eligible = recipients.filter(
-      r =>
-        accounts.includes(r.accountId) &&
-        online.some(s => s.id === r.accountId),
+      r => accounts.includes(r.accountId) && accountMap.has(r.accountId),
     );
-    const recipientSearch = createGroupSearch(search);
+    const [includeIds, setIncludeIds] = useState(false);
+    const selectedSet = new Set(selected);
+    const recipientSearch = createGroupSearch(search, includeIds);
     const visible = recipientSearch.filterRows(
       eligible.filter(
         r =>
@@ -258,7 +262,10 @@ const BulkSend = observer(
       ),
       r => ({ name: r.name, id: r.id, isGroup: r.group }),
     );
-    const chosen = eligible.filter(r => selected.includes(key(r)));
+    const visibleIds = new Set(visible.map(r => key(r)));
+    const visibleSelected = visible.filter(r => selectedSet.has(key(r))).length;
+    const [orderLimit, setOrderLimit] = useState(0);
+    const chosen = eligible.filter(r => selectedSet.has(key(r)));
     useEffect(() => {
       const changed = () => render(n => n + 1);
       queue.listeners.add(changed);
@@ -272,7 +279,14 @@ const BulkSend = observer(
         generation.current += 1;
       };
     }, [queue]);
-    const refresh = async (source = kind, preset?: GroupPresetSlot) => {
+    const refresh = async (
+      source = kind,
+      preset?: GroupPresetSlot,
+      history?: Recipient[],
+    ) => {
+      const accountIds = history
+        ? [...new Set(history.map(row => row.accountId))]
+        : accounts;
       generation.current += 1;
       const { current } = generation;
       setLoading(true);
@@ -297,34 +311,66 @@ const BulkSend = observer(
           return;
         }
         const results = await Promise.all(
-          accounts.map(async id => {
+          accountIds.map(async id => {
             const service = online.find(s => s.id === id);
             if (!service?.webview) throw new Error('账号已离线，请重新选择');
             const { ownerId } = service.accountSnapshot;
-            await ensureBulkLibrary(service.webview);
-            const result = await service.webview.executeJavaScript(
+            if (!ownerId) throw new Error('账号身份未就绪，请稍后重新读取');
+            const view = service.webview;
+            await ensureBulkLibrary(view);
+            const result = await view.executeJavaScript(
               source === 'contact'
                 ? `(${listBulkContacts.toString()})()`
                 : `(${listWritableRecipients.toString()})(${JSON.stringify(service.accountSnapshot.ownerId)},${listRecipients.toString()})`,
             );
-            if (service.accountSnapshot.ownerId !== ownerId)
+            if (
+              service.webview !== view ||
+              service.accountSnapshot.ownerId !== ownerId
+            )
               throw new Error('账号登录身份已变化，请重新选择账号');
             const items = source === 'contact' ? result : result.recipients;
+            if (history?.some(r => r.accountId === id && r.contactOnly)) {
+              const contacts = await view.executeJavaScript(
+                `(${listBulkContacts.toString()})()`,
+              );
+              if (
+                service.webview !== view ||
+                service.accountSnapshot.ownerId !== ownerId
+              )
+                throw new Error('账号身份已变化');
+              const known = new Set(items.map(r => r.id));
+              items.push(...contacts.filter(r => !known.has(r.id)));
+            }
             return {
               unconfirmed: source === 'contact' ? 0 : result.unconfirmedGroups,
               items: items.map(r => ({
                 ...r,
                 accountId: id,
-                ...(replyMode
-                  ? { ownerId: service.accountSnapshot.ownerId }
-                  : {}),
+                ownerId,
               })),
             };
           }),
         );
         if (generation.current === current) {
           const items: Recipient[] = results.flatMap(result => result.items);
-          setRecipients(items);
+          if (history) {
+            const available = new Map(items.map(row => [key(row), row]));
+            const restored = bottomUpGroupRecipients(history).flatMap(old => {
+              const fresh = available.get(key(old));
+              const snapshot = accountMap.get(old.accountId)?.accountSnapshot;
+              return fresh &&
+                (!old.ownerId ||
+                  fresh.ownerId === old.ownerId ||
+                  snapshot?.ownerIds?.includes(old.ownerId))
+                ? [fresh]
+                : [];
+            });
+            setRecipients(restored);
+            setSelected(restored.map(row => key(row)));
+            setNotice(
+              `已带入原任务，已核验 ${restored.length}/${history.length} 个对象。请核对账号、对象和内容${history.some(row => !row.ownerId) ? '（旧记录未保存原登录号码）' : ''}`,
+            );
+          } else setRecipients(items);
           if (preset) {
             const restored = groupPresetSelection(
               saved,
@@ -371,11 +417,10 @@ const BulkSend = observer(
     };
     const usePreset = (slot: GroupPresetSlot) => {
       if (activePreset === slot) {
-        setSelected(current =>
-          current.filter(
-            id => !eligible.some(row => row.group && key(row) === id),
-          ),
+        const groupIds = new Set(
+          eligible.filter(row => row.group).map(row => key(row)),
         );
+        setSelected(current => current.filter(id => !groupIds.has(id)));
         setActivePreset(undefined);
         return;
       }
@@ -388,19 +433,21 @@ const BulkSend = observer(
       try {
         await ipcRenderer.invoke('account-tools-group-presets', presetMode, {
           slot,
-          accounts: presetOwners.map(owner => ({
-            ...owner,
-            groups: clear
-              ? []
-              : chosen
-                  .filter(
-                    row =>
-                      row.group &&
-                      row.accountId === owner.accountId &&
-                      (!row.ownerId || row.ownerId === owner.ownerId),
-                  )
-                  .map(row => row.id),
-          })),
+          accounts: presetOwners
+            .map(owner => ({
+              ...owner,
+              groups: clear
+                ? []
+                : chosen
+                    .filter(
+                      row =>
+                        row.group &&
+                        row.accountId === owner.accountId &&
+                        (!row.ownerId || row.ownerId === owner.ownerId),
+                    )
+                    .map(row => row.id),
+            }))
+            .filter(row => clear || row.groups.length > 0),
         });
         if (generation.current !== current) return;
         if (clear) {
@@ -409,7 +456,7 @@ const BulkSend = observer(
         } else {
           setActivePreset(slot);
           setNotice(
-            `已保存所选账号的${slot}方案（${chosen.filter(row => row.group).length} 个群组），仅用于${replyMode ? '回复' : '群发'}`,
+            `已保存所选账号的${slot}方案（${chosen.filter(row => row.group).length} 个群组），未选群的账号保留原方案。仅用于${replyMode ? '回复' : '群发'}`,
           );
         }
       } catch (error) {
@@ -687,9 +734,23 @@ const BulkSend = observer(
                     aria-label="搜索聊天对象"
                     placeholder="搜索名称或 ID"
                     value={search}
-                    onChange={e => setSearch(e.target.value)}
+                    onChange={e => {
+                      setIncludeIds(false);
+                      setSearch(e.target.value);
+                    }}
                   />
-                </div>{' '}
+                </div>
+                {recipientSearch.shortNumber && (
+                  <label className="zl-id-option" htmlFor={`${uid}-short-id`}>
+                    <input
+                      type="checkbox"
+                      id={`${uid}-short-id`}
+                      checked={includeIds}
+                      onChange={event => setIncludeIds(event.target.checked)}
+                    />
+                    同时匹配群 ID
+                  </label>
+                )}{' '}
                 <div
                   className="bulk-type-tabs zl-segmented"
                   role="group"
@@ -724,8 +785,7 @@ const BulkSend = observer(
                       id="zl-BulkSend-2"
                       type="checkbox"
                       checked={
-                        visible.length > 0 &&
-                        visible.every(r => selected.includes(key(r)))
+                        visible.length > 0 && visibleSelected === visible.length
                       }
                       onChange={e => {
                         setActivePreset(undefined);
@@ -737,16 +797,18 @@ const BulkSend = observer(
                                   ...visible.map(r => key(r)),
                                 ]),
                               ]
-                            : current.filter(
-                                id => !visible.some(r => key(r) === id),
-                              ),
+                            : current.filter(id => !visibleIds.has(id)),
                         );
                       }}
                     />
                     全选当前列表（
-                    {visible.filter(r => selected.includes(key(r))).length}/
-                    {visible.length}）
+                    {visibleSelected}/{visible.length}）
                   </label>
+                  {chosen.length > visibleSelected && (
+                    <small>
+                      另有 {chosen.length - visibleSelected} 个已选对象被隐藏
+                    </small>
+                  )}
                   <div
                     className="zl-group-presets zl-segmented"
                     role="group"
@@ -779,8 +841,18 @@ const BulkSend = observer(
                     ))}
                   </div>
                 </div>
-                <div className="bulk-recipient-list zl-group-list">
-                  {visible.map(r => (
+                <GroupList
+                  bulk
+                  rows={visible}
+                  resetKey={JSON.stringify([
+                    search,
+                    kind,
+                    recipientAccount,
+                    includeIds,
+                    identityKey,
+                  ])}
+                >
+                  {r => (
                     <label
                       htmlFor={`bulk-recipient-${key(r)}`}
                       className="tools-check"
@@ -790,7 +862,7 @@ const BulkSend = observer(
                       <input
                         id={`bulk-recipient-${key(r)}`}
                         type="checkbox"
-                        checked={selected.includes(key(r))}
+                        checked={selectedSet.has(key(r))}
                         onChange={e => {
                           setActivePreset(undefined);
                           setSelected(current =>
@@ -808,14 +880,13 @@ const BulkSend = observer(
                         </small>
                         <small>
                           来自账号：
-                          {online.find(s => s.id === r.accountId)
-                            ?.accountSnapshot.nickname ||
-                            online.find(s => s.id === r.accountId)?.name}
+                          {accountMap.get(r.accountId)?.accountSnapshot
+                            .nickname || accountMap.get(r.accountId)?.name}
                         </small>
                       </span>
                     </label>
-                  ))}
-                </div>
+                  )}
+                </GroupList>
                 {visible.length === 0 && (
                   <div className="zl-empty">
                     <strong>暂无{replyMode ? '回复对象' : '群发对象'}</strong>
@@ -1106,11 +1177,18 @@ const BulkSend = observer(
                     setReplyText(previous.reply?.text || '');
                     setReplyMatch(previous.reply?.match || 'exact');
                   }
-                  setAccounts([
-                    ...new Set(previous.targets.map(r => r.accountId)),
+                  const ids = new Set(previous.targets.map(r => r.accountId));
+                  previousIdentity.current = JSON.stringify([
+                    presetMode,
+                    online
+                      .filter(s => ids.has(s.id))
+                      .map(s => ({
+                        accountId: s.id,
+                        ownerId: s.accountSnapshot.ownerId || '',
+                      })),
                   ]);
-                  setRecipients(previous.targets);
-                  setSelected(previous.targets.map(r => key(r)));
+                  setAccounts([...ids]);
+                  void refresh('all', undefined, previous.targets);
                   setIntervalMin(previous.intervalMin);
                   setIntervalMax(previous.intervalMax);
                   setRandomInterval(
@@ -1124,7 +1202,10 @@ const BulkSend = observer(
                 setSearch('');
                 setRecipientAccount('all');
                 setCreating(true);
-                setNotice('已带入原任务，请核对账号、对象和内容后确认发送');
+                if (!previous) {
+                  setSelected([]);
+                  setNotice('请重新选择账号和对象');
+                }
               }}
               onDelete={ids => queue.remove(ids)}
               onReconcile={id => queue.reconcile(id)}
@@ -1218,7 +1299,31 @@ const BulkSend = observer(
             个账号向 {confirm?.targets.length} 个聊天发送
             {messageTypes.find(([value]) => value === confirm?.type)?.[1]}消息：
             {confirm?.targets.some(target => target.group) && (
-              <p>群组发送顺序：每个账号内按对象列表从下往上发送。</p>
+              <p>群组按每个账号的原始列表从下往上发送。搜索排序不改变顺序。</p>
+            )}
+            {confirm && (
+              <details
+                onToggle={event =>
+                  setOrderLimit(event.currentTarget.open ? 100 : 0)
+                }
+              >
+                <summary>
+                  核对发送顺序（含筛选隐藏项） · {confirm.targets[0]?.name} →{' '}
+                  {confirm.targets.at(-1)?.name}
+                </summary>
+                <ol className="zl-order-list">
+                  {confirm.targets.slice(0, orderLimit).map(row => (
+                    <li key={key(row)}>
+                      {accountMap.get(row.accountId)?.name} · {row.name}
+                    </li>
+                  ))}
+                </ol>
+                {orderLimit > 0 && orderLimit < confirm.targets.length && (
+                  <Button onClick={() => setOrderLimit(limit => limit + 100)}>
+                    继续显示（{orderLimit}/{confirm.targets.length}）
+                  </Button>
+                )}
+              </details>
             )}
             <p className="bulk-record-text">{confirm?.text}</p>
             {confirm?.media && <p>附件：{confirm.media.name}</p>}

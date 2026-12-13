@@ -109,7 +109,7 @@ export function getBulkQueue(stores: RealStores): BulkQueue {
       )
         throw new Error('账号已离线或休眠');
       if (
-        target.ownerId &&
+        !target.ownerId ||
         ![
           service.accountSnapshot.ownerId,
           ...(service.accountSnapshot.ownerIds || []),
@@ -204,6 +204,8 @@ export function getBulkQueue(stores: RealStores): BulkQueue {
         revoke: async (target, messageId) => {
           const view = viewFor(target);
           await ensureBulkLibrary(view);
+          if (viewFor(target) !== view)
+            throw new Error('账号窗口已变化，请重新检查');
           await view.executeJavaScript(
             `(${revokeBulkMessage.toString()})(${JSON.stringify(target.id)},${JSON.stringify(messageId)})`,
           );

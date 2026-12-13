@@ -1,11 +1,12 @@
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron';
 import {
-  copyFileSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+  copyFile,
+  mkdir,
+  readFile,
+  stat as fileStat,
+  writeFile,
+  unlink,
+} from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { BulkMedia } from '../../features/accountTools/config';
@@ -38,7 +39,7 @@ export default function initBulkMedia(mainWindow: BrowserWindow) {
   };
   ipcMain.handle('account-tools-library', event => {
     check(event);
-    return readFileSync(join(__dirname, '../../wppconnect-wa.js'), 'utf8');
+    return readFile(join(__dirname, '../../wppconnect-wa.js'), 'utf8');
   });
   ipcMain.handle('account-tools-media-pick', async (event, type: string) => {
     check(event);
@@ -60,35 +61,51 @@ export default function initBulkMedia(mainWindow: BrowserWindow) {
     });
     if (result.canceled || !result.filePaths[0]) return null;
     const source = result.filePaths[0];
-    const stat = statSync(source);
+    const stat = await fileStat(source);
     if (!stat.isFile() || stat.size <= 0 || stat.size > 50 * 1024 * 1024)
       throw new Error('请选择 1 字节至 50 MB 的文件');
     const ext = extname(source).slice(1).toLowerCase();
     if (type !== 'document' && !extensions.includes(ext))
       throw new Error('文件类型不匹配');
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     const meta: BulkMedia = {
       id: randomUUID(),
       name: basename(source),
       mime: mimeTypes[ext] || 'application/octet-stream',
       size: stat.size,
     };
-    copyFileSync(source, join(directory, meta.id));
-    writeFileSync(join(directory, `${meta.id}.json`), JSON.stringify(meta), {
-      mode: 0o600,
-    });
+    const path = join(directory, meta.id);
+    await copyFile(source, path);
+    try {
+      const copied = await fileStat(path);
+      if (copied.size !== meta.size)
+        throw new Error('附件已发生变化，请重新选择');
+      await writeFile(`${path}.json`, JSON.stringify(meta), { mode: 0o600 });
+    } catch (error) {
+      await unlink(path).catch(() => {});
+      throw error;
+    }
     return meta;
   });
+  const reads = new Map<string, Promise<string>>();
   ipcMain.handle('account-tools-media-read', (event, id: string) => {
     check(event);
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id))
       throw new Error('无效附件编号');
-    const meta: BulkMedia = JSON.parse(
-      readFileSync(join(directory, `${id}.json`), 'utf8'),
-    );
-    const path = join(directory, id);
-    if (statSync(path).size > 50 * 1024 * 1024)
-      throw new Error('附件超过大小限制');
-    return `data:${meta.mime};base64,${readFileSync(path).toString('base64')}`;
+    const pending = reads.get(id);
+    if (pending) return pending;
+    const request = (async () => {
+      const path = join(directory, id);
+      const meta: BulkMedia = JSON.parse(
+        await readFile(`${path}.json`, 'utf8'),
+      );
+      const info = await fileStat(path);
+      if (info.size > 50 * 1024 * 1024) throw new Error('附件超过大小限制');
+      if (!info.isFile() || info.size !== meta.size || meta.id !== id)
+        throw new Error('附件已发生变化，请重新选择');
+      return `data:${meta.mime};base64,${await readFile(path, 'base64')}`;
+    })().finally(() => reads.delete(id));
+    reads.set(id, request);
+    return request;
   });
 }

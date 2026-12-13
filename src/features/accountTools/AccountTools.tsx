@@ -214,10 +214,18 @@ const SettingsPanel = observer(
             (test === 'incoming'
               ? saved.translation.receiveEngine
               : saved.translation.engine);
+          const outcome = result.error
+            ? result.message || '翻译测试失败'
+            : `翻译测试成功（${provider === 'MyMemory' ? '备用 MyMemory' : provider}） ${result.text}`;
+          const timing = Number.isFinite(result.elapsedMs)
+            ? ` · 耗时 ${result.elapsedMs} ms · 全局排队 ${result.waiting} 项`
+            : '';
+          const cooldown =
+            result.googleCooldownMs > 0
+              ? ` · Google 暂停请求，约 ${Math.ceil(result.googleCooldownMs / 1000)} 秒后可重试`
+              : '';
           setNotice(
-            result.error
-              ? result.message || '翻译测试失败'
-              : `翻译测试成功（${provider === 'MyMemory' ? '备用 MyMemory' : provider}）：${result.text}${provider === 'MyMemory' ? '；本次使用了备用通道，不能据此确认 Google 已恢复。' : ''}`,
+            `${outcome}${timing}${cooldown}${provider === 'MyMemory' ? '。本次使用了备用通道，尚未确认 Google 恢复。' : ''}`,
           );
         } else if (test) {
           const result = await ipcRenderer.invoke(

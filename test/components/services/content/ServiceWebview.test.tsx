@@ -58,6 +58,7 @@ function createProps() {
     id: 'service-a',
     isActive: false,
     name: 'Service A',
+    recipe: { id: 'test' },
   };
 
   return {
@@ -133,7 +134,9 @@ describe('ServiceWebview', () => {
       executeJavaScript: jest.fn(async () => surface),
       loadURL: jest.fn(async () => {}),
     };
-    component.webview = { view } as any;
+    runInAction(() => {
+      component.webview = { view } as any;
+    });
     try {
       component.trackPageHealth(surface, component.webview!.view!);
       await jest.advanceTimersByTimeAsync(5000);
@@ -166,7 +169,9 @@ describe('ServiceWebview', () => {
       })),
       loadURL: jest.fn(async () => {}),
     };
-    component.webview = { view } as any;
+    runInAction(() => {
+      component.webview = { view } as any;
+    });
     try {
       component.trackPageHealth(
         { state: 'error-document', recoveryRecommended: true },
@@ -309,6 +314,41 @@ describe('ServiceWebview', () => {
       if (originalReact)
         Object.defineProperty(globalThis, 'React', originalReact);
       else Reflect.deleteProperty(globalThis, 'React');
+    }
+  });
+
+  it('retries unsuccessful theme changes and repairs a reset without reloading the chat', async () => {
+    const props = createProps();
+    Object.assign(props.service, {
+      recipe: { id: 'whatsapp' },
+      isDarkModeEnabled: true,
+      accountSnapshot: { status: 'loading' },
+    });
+    let themeReady = true;
+    const applyTheme = jest
+      .fn()
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    const view = Object.assign(createMockWebviewElement(), {
+      executeJavaScript: jest.fn(async (code: string) => {
+        if (code.includes('readWhatsAppSnapshot'))
+          return { status: 'logged-out', themeReady };
+        if (code.includes('applyWhatsAppTheme')) return applyTheme();
+        return true;
+      }),
+    });
+    const component = new ServiceWebview(props as any);
+    component._setWebview(createMockWebview(view) as any);
+    try {
+      await component.pollAccount();
+      await component.pollAccount();
+      await component.pollAccount();
+      expect(applyTheme).toHaveBeenCalledTimes(2);
+      themeReady = false;
+      await component.pollAccount();
+      expect(applyTheme).toHaveBeenCalledTimes(3);
+    } finally {
+      component.componentWillUnmount();
     }
   });
 

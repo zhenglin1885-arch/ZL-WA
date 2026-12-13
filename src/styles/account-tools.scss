@@ -2692,3 +2692,58 @@ body .account-tools-dialog.zl-dialog .zl-task-heading select {
     flex-shrink: 0;
   }
 }
+
+// Give long lists their own viewport. Row heights include an 8px gap.
+body .account-tools-dialog.zl-dialog {
+  .zl-id-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    margin: 4px 0;
+  }
+  .zl-group-list.zl-windowed {
+    overflow-anchor: none;
+    overflow-y: auto;
+    > label {
+      height: 76px;
+      box-sizing: border-box;
+      margin: 0 0 8px;
+      > span:last-child,
+      strong {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+    }
+    &.bulk-recipient-list {
+      height: clamp(200px, 52vh, 780px);
+      > label {
+        height: 96px;
+      }
+    }
+  }
+}
+.zl-order-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+@media (max-width: 1070px), (max-height: 630px) {
+  body .group-tools-dialog.zl-dialog {
+    .group-tools-columns {
+      overflow: auto;
+      grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.4fr);
+      grid-auto-rows: minmax(480px, auto);
+    }
+    .group-tools-columns > section:last-child {
+      grid-column: 1 / -1;
+    }
+    .group-tools-list {
+      min-height: 160px;
+      max-height: 55vh;
+    }
+    .group-tools-columns > section {
+      overflow-y: auto;
+    }
+  }
+}

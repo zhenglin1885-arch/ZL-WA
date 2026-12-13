@@ -49,6 +49,14 @@ function setup(overrides: Partial<GroupAdapter> = {}) {
   return { queue: new GroupQueue(adapter), adapter, snapshots };
 }
 describe('verified group queue', () => {
+  it('can recover from an initial read error without replaying group tasks', async () => {
+    const { queue, adapter } = setup();
+    adapter.load.mockRejectedValueOnce(new Error('disk busy'));
+    await expect(queue.load()).rejects.toThrow('disk busy');
+    await queue.load();
+    expect(adapter.load).toHaveBeenCalledTimes(2);
+    expect(adapter.execute).not.toHaveBeenCalled();
+  });
   it('persists a speech cooldown, skips the limited owner, and allows other owners and later retries', async () => {
     jest.useFakeTimers();
     try {

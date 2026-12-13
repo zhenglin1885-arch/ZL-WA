@@ -215,8 +215,9 @@ export function startChatBackup(stores: RealStores) {
       return;
     running = true;
     try {
-      const state: BackupState = await ipcRenderer.invoke('chat-backup-state');
-      if (state.config.enabled && !stopped) await runtime.capture(service);
+      const enabled = await ipcRenderer.invoke('chat-backup-enabled');
+      if (enabled === true && !stopped && stores.services.active === service)
+        await runtime.capture(service);
     } catch {
       /* State exposes disk/encryption errors; a navigation is retried next tick. */
     } finally {

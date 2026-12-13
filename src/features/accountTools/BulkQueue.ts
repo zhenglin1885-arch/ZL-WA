@@ -111,6 +111,8 @@ export default class BulkQueue {
 
   private timer?: ReturnType<typeof setInterval>;
 
+  private retryLoadAt = 0;
+
   private ready?: Promise<void>;
 
   private submitting = new Set<string>();
@@ -139,14 +141,20 @@ export default class BulkQueue {
           });
         }
       }
+      this.retryLoadAt = 0;
       this.notify();
-    })();
+    })().catch(error => {
+      this.ready = undefined;
+      this.retryLoadAt = Date.now() + 15_000;
+      throw error;
+    });
     return this.ready;
   }
 
   start() {
     if (this.timer) return;
     this.timer = setInterval(() => {
+      if (Date.now() < this.retryLoadAt) return;
       void this.tick().catch(error => {
         this.error = String(error);
         this.notify();
@@ -182,7 +190,7 @@ export default class BulkQueue {
     };
     validateBulkSpec(spec);
     await this.load();
-    if (this.records.length >= 100)
+    if (this.records.length + this.submitting.size >= 100)
       throw new Error('记录已满，请先清理完成的任务');
     const record: SendRecord = {
       id: crypto.randomUUID(),
@@ -200,7 +208,10 @@ export default class BulkQueue {
     this.submitting.add(record.id);
     try {
       // Persist before any WhatsApp operation, including the first message.
-      await this.persist(record);
+      await this.adapter.save(record);
+      this.records = [record, ...this.records];
+      this.submitting.delete(record.id);
+      this.notify();
       if (!spec.scheduledAt) {
         const action = this.run(record);
         if (background)
@@ -261,7 +272,7 @@ export default class BulkQueue {
     let record = { ...initial, status: '发送中' };
     const { spec } = initial;
     try {
-      await this.persist(record);
+      if (initial.status !== '发送中') await this.persist(record);
       for (const target of spec.targets) {
         if (this.stopped.has(record.id)) break;
         let delivery: BulkDelivery = {
@@ -277,6 +288,7 @@ export default class BulkQueue {
         // eslint-disable-next-line no-await-in-loop
         await this.persist(record);
         let timeout: ReturnType<typeof setTimeout> | undefined;
+        const sendStarted = Date.now();
         let uncertain = false;
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -338,6 +350,7 @@ export default class BulkQueue {
         } finally {
           clearTimeout(timeout);
         }
+        delivery.elapsedMs = Math.max(0, Date.now() - sendStarted);
         record = {
           ...record,
           deliveries: [...record.deliveries!.slice(0, -1), delivery],

@@ -63,7 +63,10 @@ export default class GroupQueue {
         }
       this.state = saved;
       this.notify();
-    })();
+    })().catch(error => {
+      this.ready = undefined;
+      throw error;
+    });
     return this.ready;
   }
 

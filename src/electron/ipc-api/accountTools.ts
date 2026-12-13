@@ -837,7 +837,8 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
       const engine = direction === 'incoming' ? t.receiveEngine : t.engine;
       await (prepared.has(id) ? prepared.get(id) : apply(id, config));
       const s = session.fromPartition(`persist:service-${id}`);
-      return translations.enqueue(
+      const started = Date.now();
+      const result = await translations.enqueue(
         id,
         true,
         () =>
@@ -865,6 +866,13 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
               )
           : undefined,
       );
+      const { waiting, googleCooldownMs } = translations.diagnostics();
+      return {
+        ...result,
+        elapsedMs: Date.now() - started,
+        waiting,
+        googleCooldownMs: engine === 'Google' ? googleCooldownMs : 0,
+      };
     },
   );
   ipcMain.handle(
@@ -873,7 +881,9 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
       check(event);
       if (input !== undefined) {
         const previous = data.bulkPreferences;
-        data.bulkPreferences = normalizeBulkPreferences(input);
+        const next = normalizeBulkPreferences(input);
+        if (JSON.stringify(next) === JSON.stringify(previous)) return next;
+        data.bulkPreferences = next;
         try {
           save();
         } catch (error) {
@@ -890,7 +900,9 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
       check(event);
       if (input !== undefined) {
         const previous = data.replyPreferences;
-        data.replyPreferences = normalizeReplyPreferences(input);
+        const next = normalizeReplyPreferences(input);
+        if (JSON.stringify(next) === JSON.stringify(previous)) return next;
+        data.replyPreferences = next;
         try {
           save();
         } catch (error) {
@@ -944,11 +956,18 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
   ipcMain.handle('account-tools-history', (event, record?: SendRecord) => {
     check(event);
     if (record) {
+      const previous = data.history;
       data.history = [
         record,
         ...data.history.filter(r => r.id !== record.id),
       ].slice(0, 100);
-      save();
+      try {
+        save();
+      } catch (error) {
+        data.history = previous;
+        throw error;
+      }
+      return undefined;
     }
     return data.history;
   });

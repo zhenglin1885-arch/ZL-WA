@@ -33,6 +33,10 @@ export default function chatBackup(mainWindow: BrowserWindow) {
     )
       throw new Error('禁止访问聊天备份');
   };
+  ipcMain.handle('chat-backup-enabled', event => {
+    check(event);
+    return store.config.enabled;
+  });
   ipcMain.handle('chat-backup-state', event => {
     check(event);
     return store.state();

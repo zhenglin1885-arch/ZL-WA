@@ -149,6 +149,7 @@ it('keeps the preceding complete snapshot and refuses to back up or overwrite a 
   file.save(original);
   const next = { ...original, history: [{ id: 'next' }] };
   file.save(next);
+  file.save(next); // A no-op checkpoint must not replace the last distinct backup.
   expect(JSON.parse(readFileSync(`${path}.bak`, 'utf8'))).toEqual(original);
   expect(file.load({})).toEqual(next);
   writeFileSync(path, 'broken');

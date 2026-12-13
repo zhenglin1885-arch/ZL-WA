@@ -562,6 +562,9 @@ export default function BulkHistory({
                       : d.status === 'sending' && activeIds.has(detail.id)
                         ? '执行中'
                         : '结果待确认'}
+                {d.elapsedMs !== undefined && (
+                  <small> · 首次发送耗时 {d.elapsedMs} ms</small>
+                )}
               </p>
               {d.status === 'failed' && (
                 <p role="alert">

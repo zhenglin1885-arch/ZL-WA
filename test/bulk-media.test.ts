@@ -42,12 +42,16 @@ describe('privileged local bulk attachments', () => {
       mime: 'image/png',
       size: 3,
     });
-    expect(handlers['account-tools-media-read'](event, media.id)).toBe(
-      'data:image/png;base64,AQID',
-    );
+    const pending = handlers['account-tools-media-read'](event, media.id);
+    expect(handlers['account-tools-media-read'](event, media.id)).toBe(pending);
+    expect(await pending).toBe('data:image/png;base64,AQID');
     expect(readFileSync(join(root, 'bulk-media', media.id))).toEqual(
       Buffer.from([1, 2, 3]),
     );
+    writeFileSync(join(root, 'bulk-media', media.id), 'different size');
+    await expect(
+      handlers['account-tools-media-read'](event, media.id),
+    ).rejects.toThrow('变化');
     expect(() =>
       handlers['account-tools-media-read'](event, '../../secret'),
     ).toThrow('无效');

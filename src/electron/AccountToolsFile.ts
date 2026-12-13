@@ -5,7 +5,7 @@ import {
   statSync,
   readdirSync,
 } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { AccountToolsFileError } from './AccountToolsFileError';
 
@@ -25,7 +25,9 @@ const object = (value: unknown): value is Record<string, unknown> =>
 export default class AccountToolsFile<T extends AccountToolsData> {
   constructor(readonly path: string) {}
 
-  private read(path: string): { raw: Buffer; data: T } {
+  private lastWrittenHash?: string;
+
+  private readBytes(path: string): Buffer {
     let raw: Buffer;
     try {
       raw = readFileSync(path);
@@ -40,6 +42,11 @@ export default class AccountToolsFile<T extends AccountToolsData> {
           : {}),
       });
     }
+    return raw;
+  }
+
+  private read(path: string): { raw: Buffer; data: T } {
+    const raw = this.readBytes(path);
     return { raw, data: this.decode(raw) };
   }
 
@@ -117,8 +124,16 @@ export default class AccountToolsFile<T extends AccountToolsData> {
     const bytes = Buffer.from(JSON.stringify(data));
     this.decode(bytes);
     try {
-      const previous = this.read(this.path);
-      this.replace(`${this.path}.bak`, previous.raw);
+      const previous = this.readBytes(this.path);
+      if (previous.equals(bytes)) return;
+      // Only skip parsing the previous snapshot when its exact content was
+      // validated and committed by this writer. Always recheck external edits.
+      if (
+        createHash('sha256').update(previous).digest('hex') !==
+        this.lastWrittenHash
+      )
+        this.decode(previous);
+      this.replace(`${this.path}.bak`, previous);
     } catch (error) {
       if (
         !(
@@ -129,6 +144,7 @@ export default class AccountToolsFile<T extends AccountToolsData> {
         throw error;
     }
     this.replace(this.path, bytes);
+    this.lastWrittenHash = createHash('sha256').update(bytes).digest('hex');
   }
 
   backups(): { path: string; modified: number }[] {

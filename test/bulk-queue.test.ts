@@ -127,6 +127,24 @@ describe('persistent bulk queue without live WhatsApp', () => {
     await queue.tick();
     expect(adapter.send).toHaveBeenCalledTimes(2);
   });
+  it('never dispatches a rejected scheduled submission after storage recovers', async () => {
+    (adapter.save as jest.Mock).mockRejectedValueOnce(new Error('disk full'));
+    await expect(
+      queue.submit(
+        spec({ scheduledAt: new Date(Date.now() + 1000).toISOString() }),
+      ),
+    ).rejects.toThrow('disk full');
+    await jest.advanceTimersByTimeAsync(2000);
+    await queue.tick();
+    expect(queue.records).toHaveLength(0);
+    expect(adapter.send).not.toHaveBeenCalled();
+  });
+  it('retries a transient read on the next explicit load', async () => {
+    (adapter.load as jest.Mock).mockRejectedValueOnce(new Error('busy'));
+    await expect(queue.load()).rejects.toThrow('busy');
+    await queue.load();
+    expect(adapter.load).toHaveBeenCalledTimes(2);
+  });
   it('a history write failure prevents any send', async () => {
     (adapter.save as jest.Mock).mockRejectedValue(new Error('disk full'));
     await expect(queue.submit(spec())).rejects.toThrow('disk full');

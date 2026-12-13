@@ -21,6 +21,7 @@ it('sends ordinary zero-delay text through current WhatsApp preparation, without
   const page = {
     WPP: {
       isReady: true,
+      conn: { getMyUserWid: () => '111111@c.us' },
       chat: {
         get: async () => ({
           id: { server: 'g.us', _serialized: '10001@g.us' },
@@ -32,9 +33,11 @@ it('sends ordinary zero-delay text through current WhatsApp preparation, without
     require: (name: string) =>
       name === '__debug'
         ? { modulesMap: { WAWebSocketModel: {} } }
-        : name === 'WAWebSocketModel'
-          ? { Socket: { state: 'CONNECTED' } }
-          : raw(),
+        : name === 'WAWebUserPrefsMeUser'
+          ? { getMaybeMePnUser: () => '111111@c.us' }
+          : name === 'WAWebSocketModel'
+            ? { Socket: { state: 'CONNECTED' } }
+            : raw(),
   };
   (page as any).addEventListener = jest.fn();
   const context = vm.createContext({
@@ -60,7 +63,7 @@ it('sends ordinary zero-delay text through current WhatsApp preparation, without
           id: 'account-1',
           isEnabled: true,
           isHibernating: false,
-          accountSnapshot: { status: 'online' },
+          accountSnapshot: { status: 'online', ownerId: '111111@c.us' },
           webview: view,
         },
       ],
@@ -80,6 +83,7 @@ it('sends ordinary zero-delay text through current WhatsApp preparation, without
           accountId: 'account-1',
           name: 'group',
           group: true,
+          ownerId: '111111@c.us',
         },
       ],
       typingSeconds: 0,
@@ -100,6 +104,16 @@ it('sends ordinary zero-delay text through current WhatsApp preparation, without
       success: 1,
       deliveries: [{ messageId: 'true_10001@g.us_CURRENT' }],
     });
+    const { spec } = queue.records[0];
+    stores.services.all[0].accountSnapshot.ownerId = '222222@c.us';
+    await queue.submit(spec);
+    expect(queue.records[0].deliveries[0].error).toContain('登录身份');
+    await queue.submit({
+      ...spec,
+      targets: [{ ...spec.targets[0], ownerId: undefined }],
+    });
+    expect(queue.records[0].deliveries[0].error).toContain('登录身份');
+    expect(send).toHaveBeenCalledTimes(1);
   } finally {
     queue.dispose();
   }
@@ -114,13 +128,13 @@ it('enforces each target account policy in background queues without blocking ot
         {
           id: 'enabled',
           isEnabled: true,
-          accountSnapshot: { status: 'online' },
+          accountSnapshot: { status: 'online', ownerId: '111111@c.us' },
           webview: enabledView,
         },
         {
           id: 'disabled',
           isEnabled: true,
-          accountSnapshot: { status: 'online' },
+          accountSnapshot: { status: 'online', ownerId: '111111@c.us' },
           webview: disabledView,
         },
       ],
@@ -140,8 +154,20 @@ it('enforces each target account policy in background queues without blocking ot
       type: 'text',
       text: 'mixed 中文',
       targets: [
-        { id: '10001@g.us', accountId: 'enabled', name: 'A', group: true },
-        { id: '10001@g.us', accountId: 'disabled', name: 'B', group: true },
+        {
+          id: '10001@g.us',
+          accountId: 'enabled',
+          name: 'A',
+          group: true,
+          ownerId: '111111@c.us',
+        },
+        {
+          id: '10001@g.us',
+          accountId: 'disabled',
+          name: 'B',
+          group: true,
+          ownerId: '111111@c.us',
+        },
       ],
       typingSeconds: 0,
       mentionAll: false,
