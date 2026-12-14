@@ -1,0 +1,92 @@
+{
+  "commit": "d35bccfd2757d1b7d2899f853ac0805b785a3739",
+  "typecheck": true,
+  "unitTests": {
+    "passed": 1105,
+    "skipped": 0,
+    "total": 1105,
+    "suitesPassed": 95
+  },
+  "build": true,
+  "realAccountVerified": false,
+  "browser": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reply",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "groups",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reactions",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "presets": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "save": 1,
+        "explicitClear": 2
+      },
+      {
+        "feature": "reply",
+        "save": 1,
+        "explicitClear": 2
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "order": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "names": [
+          "Account A · Group ⑫",
+          "Account A · Alpha"
+        ]
+      },
+      {
+        "feature": "reply",
+        "names": [
+          "Account A · Group ⑫",
+          "Account A · Alpha"
+        ]
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  }
+}
