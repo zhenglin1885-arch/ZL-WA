@@ -1,0 +1,23 @@
+{
+  "version": "7.4.0",
+  "testVersion": "test34",
+  "sourceBase": "bf39ffc69a6a7b99bc1f808cf7807470103461a8",
+  "realAccountVerified": false,
+  "unitTests": {
+    "passed": 1123,
+    "skipped": 0,
+    "total": 1123,
+    "suitesPassed": 96
+  },
+  "packagingFiles": [
+    ".github/workflows/windows-optimizations-test34.yml",
+    "qa/optimizations-local-proof-test34.json",
+    "docs/OPTIMIZATIONS-TEST34.md",
+    "qa/optimizations-test34.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-optimizations-test34.yml": "9e24b2177a4cc14e56e71de749e2e48edbd8a3e4f0b698eeb6dfe2204d5b29e5",
+    "qa/optimizations-local-proof-test34.json": "159aee2c7c6da5201c427236242f5f4ea6e8cfd025d7a134b2432f5c146e429f",
+    "docs/OPTIMIZATIONS-TEST34.md": "fa25d86d7dfbafd67b72efa81d8f0fef425058222aee8f75dca9aaf6da8b91c0"
+  }
+}
