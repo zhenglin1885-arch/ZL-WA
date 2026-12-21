@@ -74,7 +74,10 @@ async function main() {
       missing: 1,
     }),
   );
-  const cleared = write(state, 'A', owner, []);
+  const withC = write(state, 'C', owner, ['10004@g.us']);
+  assert.deepEqual(write(withC, 'C', owner, []), state);
+  const cleared = write(withC, 'A', owner, []);
+  assert.equal(cleared.accounts[0].C[0], '10004@g.us');
   assert.equal(cleared.accounts[0].B[0], '10003@g.us');
   assert.equal(cleared.accounts[1].A[0], '20001@g.us');
   assert.equal(

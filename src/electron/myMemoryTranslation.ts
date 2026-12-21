@@ -178,7 +178,7 @@ export async function translateMyMemory(
     if (from.toLowerCase() === target.toLowerCase())
       return { text, error: false, provider: 'MyMemory' };
     const output: string[] = [];
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + 20_000;
     let nextRequestAt = 0;
     for (const line of text.split(/(\r?\n+)/u)) {
       if (!line || /^\s+$/u.test(line)) {
@@ -203,7 +203,7 @@ export async function translateMyMemory(
           await new Promise(resolve => {
             setTimeout(resolve, pause);
           });
-        const remaining = Math.min(12_000, deadline - Date.now());
+        const remaining = Math.min(8000, deadline - Date.now());
         if (remaining <= 0) throw new Error('Translation deadline exceeded');
         nextRequestAt = Date.now() + 250;
         const response = await transport(url.href, {

@@ -26,7 +26,7 @@ export async function verifyGroupPresets(evaluate) {
       );
     }
     await waitFor(
-      'document.querySelectorAll(".zl-group-presets button").length===2',
+      'document.querySelectorAll(".zl-group-presets button").length===3',
     );
     assert.deepEqual(
       await evaluate(
@@ -35,6 +35,7 @@ export async function verifyGroupPresets(evaluate) {
       [
         { text: 'A方案', disabled: true, pressed: 'false' },
         { text: 'B方案', disabled: true, pressed: 'false' },
+        { text: 'C方案', disabled: true, pressed: 'false' },
       ],
     );
     assert.equal(
@@ -61,9 +62,12 @@ export async function verifyGroupPresets(evaluate) {
       await write('bulk','B',a,['10002@g.us']);
       await write('bulk','A',b,['20001@g.us']);
       await write('reply','A',a,['30001@g.us']);
+      await write('bulk','C',a,['10003@g.us']);
+      await write('reply','C',a,['30003@g.us']);
       const bulk=await read('bulk'),reply=await read('reply');
       check(bulk.accounts.length===2&&bulk.accounts[0].A[0]==='10001@g.us'&&bulk.accounts[0].B[0]==='10002@g.us'&&bulk.accounts[1].A[0]==='20001@g.us','Slots or accounts overwritten');
       check(reply.accounts.length===1&&reply.accounts[0].A[0]==='30001@g.us','Modes not isolated');
+      check(bulk.accounts[0].C[0]==='10003@g.us'&&reply.accounts[0].C[0]==='30003@g.us','C not isolated');
       const before=JSON.stringify(bulk);let rejected=false;
       try{await write('bulk','A',a,['10001@c.us'])}catch{rejected=true}
       check(rejected&&JSON.stringify(await read('bulk'))===before,'Invalid patch replaced stored groups');
@@ -73,10 +77,10 @@ export async function verifyGroupPresets(evaluate) {
       check((await read('reply')).accounts[0].A[0]==='30001@g.us','Clear affected reply mode');
       const fs=require('node:fs'),path=require('node:path'),app=require('@electron/remote').app;
       const stored=JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'account-tools.json'),'utf8')).groupPresets;
-      check(stored.bulk.accounts[0].B[0]==='10002@g.us'&&stored.reply.accounts[0].A[0]==='30001@g.us','Records were not written to disk');
+      check(stored.bulk.accounts[0].C[0]==='10003@g.us'&&stored.reply.accounts[0].C[0]==='30003@g.us'&&stored.bulk.accounts[0].B[0]==='10002@g.us'&&stored.reply.accounts[0].A[0]==='30001@g.us','Records were not written to disk');
       return {nativeHostPersistence:true,accountIsolation:true,modeIsolation:true,slotIsolation:true,clearScoped:true,invalidInputRejected:true};
     } finally {
-      for(const mode of ['bulk','reply'])for(const owner of [a,b])for(const slot of ['A','B'])await write(mode,slot,owner,[]);
+      for(const mode of ['bulk','reply'])for(const owner of [a,b])for(const slot of ['A','B','C'])await write(mode,slot,owner,[]);
     }
   })()`);
   assert(report && Object.values(report).every(Boolean));

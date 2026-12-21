@@ -1,17 +1,24 @@
-import TranslationQueue from '../src/features/accountTools/TranslationQueue';
+import TranslationQueue, {
+  QUEUE_LIMITS,
+} from '../src/features/accountTools/TranslationQueue';
+
+const tick = () =>
+  new Promise<void>(resolve => {
+    setImmediate(resolve);
+  });
 
 describe('translation traffic queue', () => {
   it('promotes an already deduplicated automatic request when the user explicitly asks for it', async () => {
     const queue = new TranslationQueue();
-    let release!: () => void;
+    const releases: (() => void)[] = [];
     const started: string[] = [];
-    const active = queue.enqueue(
-      'a',
-      false,
-      () =>
-        new Promise<void>(resolve => {
-          release = resolve;
-        }),
+    const hold = () =>
+      new Promise<void>(resolve => {
+        releases.push(resolve);
+      });
+    // Fill the account's parallel slots so later jobs must wait.
+    const active = Array.from({ length: QUEUE_LIMITS.perAccount }, () =>
+      queue.enqueue('a', false, hold),
     );
     const older = queue.enqueue('a', false, async () => {
       started.push('older auto');
@@ -20,22 +27,27 @@ describe('translation traffic queue', () => {
       started.push('chosen');
     });
     queue.prioritize(chosen);
-    release();
-    await Promise.all([active, older, chosen]);
+    releases[0]();
+    await active[0];
+    await tick();
+    releases[1]();
+    await Promise.all([...active, older, chosen]);
     expect(started).toEqual(['chosen', 'older auto']);
     queue.dispose();
   });
   it('prioritizes manual incoming messages ahead of automatic history while retaining send-preview priority', async () => {
     const queue = new TranslationQueue();
     const started: string[] = [];
-    let release!: () => void;
-    const first = queue.enqueue(
-      'a',
-      false,
-      () =>
-        new Promise<void>(resolve => {
-          release = resolve;
-        }),
+    const releases: (() => void)[] = [];
+    const active = Array.from({ length: QUEUE_LIMITS.perAccount }, () =>
+      queue.enqueue(
+        'a',
+        false,
+        () =>
+          new Promise<void>(resolve => {
+            releases.push(resolve);
+          }),
+      ),
     );
     const auto = queue.enqueue('a', false, async () => {
       started.push('auto');
@@ -53,12 +65,14 @@ describe('translation traffic queue', () => {
     const outgoing = queue.enqueue('a', true, async () => {
       started.push('outgoing');
     });
-    release();
-    await Promise.all([first, auto, manual, outgoing]);
+    releases[0]();
+    await active[0];
+    releases[1]();
+    await Promise.all([...active, auto, manual, outgoing]);
     expect(started).toEqual(['outgoing', 'manual', 'auto']);
     queue.dispose();
   });
-  it('limits total concurrency to three accounts and one request per account', async () => {
+  it('runs several accounts in parallel but bounds per-account and total concurrency', async () => {
     const queue = new TranslationQueue();
     const started: string[] = [];
     const releases: (() => void)[] = [];
@@ -70,37 +84,40 @@ describe('translation traffic queue', () => {
     const jobs = [
       queue.enqueue('a', false, run('a1')),
       queue.enqueue('a', false, run('a2')),
+      queue.enqueue('a', false, run('a3')),
       queue.enqueue('b', false, run('b')),
       queue.enqueue('c', false, run('c')),
       queue.enqueue('d', false, run('d')),
+      queue.enqueue('e', false, run('e')),
+      queue.enqueue('f', false, run('f')),
     ];
-    expect(started).toEqual(['a1', 'b', 'c']);
+    // a3 waits for an "a" slot; f waits for a global slot.
+    expect(started).toEqual(['a1', 'a2', 'b', 'c', 'd', 'e']);
+    expect(queue.diagnostics().active).toBe(QUEUE_LIMITS.maxActive);
     releases[0]();
     await jobs[0];
-    await new Promise<void>(resolve => {
-      setImmediate(resolve);
-    });
-    expect(started).toEqual(['a1', 'b', 'c', 'a2']);
-    releases[1]();
-    releases[2]();
-    releases[3]();
-    await new Promise<void>(resolve => {
-      setImmediate(resolve);
-    });
-    releases[4]();
+    await tick();
+    expect(started).toEqual(['a1', 'a2', 'b', 'c', 'd', 'e', 'a3']);
+    for (const release of releases.slice(1)) release();
+    await tick();
+    for (const release of releases) release();
     await Promise.all(jobs);
+    expect(started).toContain('f');
+    queue.dispose();
   });
   it('gives a send preview priority over queued incoming translations and recovers after errors', async () => {
     const queue = new TranslationQueue();
     const started: string[] = [];
-    let release!: () => void;
-    const first = queue.enqueue(
-      'a',
-      false,
-      () =>
-        new Promise<void>(resolve => {
-          release = resolve;
-        }),
+    const releases: (() => void)[] = [];
+    const active = Array.from({ length: QUEUE_LIMITS.perAccount }, () =>
+      queue.enqueue(
+        'a',
+        false,
+        () =>
+          new Promise<void>(resolve => {
+            releases.push(resolve);
+          }),
+      ),
     );
     const incoming = queue.enqueue('a', false, async () => {
       started.push('incoming');
@@ -111,11 +128,13 @@ describe('translation traffic queue', () => {
       throw new Error('synthetic');
     });
     const rejection = outgoing.catch(error => error.message);
-    release();
-    await first;
+    releases[0]();
+    await active[0];
     expect(await rejection).toBe('synthetic');
+    releases[1]();
     expect(await incoming).toBe('in');
     expect(started).toEqual(['outgoing', 'incoming']);
+    queue.dispose();
   });
 });
 
@@ -125,39 +144,38 @@ describe('translation queue lifetime', () => {
     jest.clearAllTimers();
     jest.useRealTimers();
   });
-  it('aborts a hung request, releases its account and Google lane, and discards expired queued requests', async () => {
+  it('aborts a hung request within the shortened deadline, releases its slots and discards expired queued requests', async () => {
     const queue = new TranslationQueue();
-    let signal!: AbortSignal;
-    let finish!: (value: any) => void;
-    const hung = queue.enqueue(
-      'a',
-      false,
-      s => {
-        signal = s;
-        return new Promise(resolve => {
-          finish = resolve;
-        });
-      },
-      true,
+    const signals: AbortSignal[] = [];
+    const finishes: ((value: any) => void)[] = [];
+    const hang = (s: AbortSignal) => {
+      signals.push(s);
+      return new Promise(resolve => {
+        finishes.push(resolve);
+      });
+    };
+    const hung = Array.from({ length: QUEUE_LIMITS.perAccount }, () =>
+      queue.enqueue('a', false, hang, true).catch(error => error.message),
     );
-    const failure = hung.catch(error => error.message);
     const stale = jest.fn(async () => ({ text: 'stale', error: false }));
     const waiting = queue
       .enqueue('a', false, stale, true)
       .catch(error => error.message);
-    await jest.advanceTimersByTimeAsync(120_000);
-    expect(await failure).toContain('超时');
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.deadlineMs);
+    for (const failure of await Promise.all(hung))
+      expect(failure).toContain('超时');
     expect(await waiting).toContain('超时');
-    expect(signal.aborted).toBe(true);
+    expect(signals.every(signal => signal.aborted)).toBe(true);
     expect(stale).not.toHaveBeenCalled();
-    finish({ text: 'late result', error: false });
+    for (const finish of finishes)
+      finish({ text: 'late result', error: false });
     const next = queue.enqueue(
       'a',
       true,
       async () => ({ text: 'fresh', error: false }),
       true,
     );
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
     expect(await next).toEqual({ text: 'fresh', error: false });
     queue.dispose();
   });
@@ -189,6 +207,42 @@ describe('Google pacing and backoff', () => {
     jest.clearAllTimers();
     jest.useRealTimers();
   });
+  it('preserves Retry-After across an overlapping success and frees the Google lane during backup', async () => {
+    const queue = new TranslationQueue();
+    let finish!: () => void;
+    const pending = queue.enqueue(
+      'a',
+      false,
+      () =>
+        new Promise(resolve => {
+          finish = () => resolve({ text: 'ok', error: false });
+        }),
+      true,
+    );
+    let release!: () => void;
+    const backup = queue.enqueue(
+      'b',
+      false,
+      async () => ({ error: true, rateLimited: true, retryAfterMs: 10_000 }),
+      true,
+      () =>
+        new Promise(resolve => {
+          release = () => resolve({ text: 'backup', error: false });
+        }),
+    );
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
+    finish();
+    await pending;
+    await jest.advanceTimersByTimeAsync(0);
+    expect(queue.diagnostics()).toMatchObject({
+      googleCooldownMs: 10_000,
+      googleActive: false,
+      active: 1,
+    });
+    release();
+    await backup;
+    queue.dispose();
+  });
   it('paces Google across accounts and lets outgoing previews pass queued history', async () => {
     const queue = new TranslationQueue();
     const started: string[] = [];
@@ -200,39 +254,44 @@ describe('Google pacing and backoff', () => {
     const history = queue.enqueue('b', false, run('history'), true);
     const outgoing = queue.enqueue('c', true, run('outgoing'), true);
     await first;
-    await jest.advanceTimersByTimeAsync(999);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs - 1);
     expect(started).toEqual(['first']);
     await jest.advanceTimersByTimeAsync(1);
     await outgoing;
     expect(started).toEqual(['first', 'outgoing']);
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
     await history;
+    expect(started).toEqual(['first', 'outgoing', 'history']);
     queue.dispose();
   });
-  it('never overlaps Google requests even after the pacing interval has elapsed', async () => {
+  it('never runs more parallel Google requests than the lane allows', async () => {
     const queue = new TranslationQueue();
-    let release!: (value: any) => void;
-    const first = queue.enqueue(
-      'a',
-      false,
-      () =>
-        new Promise(resolve => {
-          release = resolve;
-        }),
-      true,
+    const releases: ((value: any) => void)[] = [];
+    const hold = () =>
+      new Promise(resolve => {
+        releases.push(resolve);
+      });
+    const lane = Array.from(
+      { length: QUEUE_LIMITS.googleConcurrency },
+      (_, i) => queue.enqueue(`account-${i}`, false, hold, true),
     );
-    const next = jest.fn(async () => ({ text: 'second', error: false }));
-    const second = queue.enqueue('b', false, next, true);
+    const next = jest.fn(async () => ({ text: 'next', error: false }));
+    const waiting = queue.enqueue('other', false, next, true);
     await jest.advanceTimersByTimeAsync(5000);
+    expect(releases).toHaveLength(QUEUE_LIMITS.googleConcurrency);
     expect(next).not.toHaveBeenCalled();
-    release({ text: 'first', error: false });
-    await first;
-    await second;
+    releases[0]({ text: 'first', error: false });
+    await lane[0];
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
+    await waiting;
     expect(next).toHaveBeenCalledTimes(1);
+    releases[1]({ text: 'second', error: false });
+    await lane[1];
     queue.dispose();
   });
-  it('backs off 5 then 10 seconds, bounds automatic retries and retains a shared cooldown', async () => {
+  it('backs off exponentially, bounds automatic retries and retains a shared cooldown', async () => {
     const queue = new TranslationQueue();
+    const base = QUEUE_LIMITS.backoffBaseMs;
     const limited = jest.fn(async () => ({
       text: '',
       error: true,
@@ -240,22 +299,22 @@ describe('Google pacing and backoff', () => {
       retryAfterMs: 0,
     }));
     const job = queue.enqueue('a', true, limited, true);
-    await jest.advanceTimersByTimeAsync(4999);
+    await jest.advanceTimersByTimeAsync(base - 1);
     expect(limited).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
     expect(limited).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(9999);
+    await jest.advanceTimersByTimeAsync(base * 2 - 1);
     expect(limited).toHaveBeenCalledTimes(2);
     await jest.advanceTimersByTimeAsync(1);
     expect(limited).toHaveBeenCalledTimes(3);
     expect(await job).toMatchObject({
       error: true,
-      retryAfterMs: 20_000,
+      retryAfterMs: base * 4,
       message: expect.stringContaining('自动重试 2 次'),
     });
     const next = jest.fn(async () => ({ text: 'ok', error: false }));
     const other = queue.enqueue('different-account', false, next, true);
-    await jest.advanceTimersByTimeAsync(19_999);
+    await jest.advanceTimersByTimeAsync(base * 4 - 1);
     expect(next).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(1);
     expect(await other).toEqual({ text: 'ok', error: false });
@@ -285,9 +344,9 @@ describe('Google pacing and backoff', () => {
       .mockResolvedValueOnce({ text: '', error: true, rateLimited: true })
       .mockResolvedValue({ text: 'recovered', error: false });
     const recovered = queue.enqueue('b', true, afterRecovery, true);
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
     expect(afterRecovery).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(4999);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.backoffBaseMs - 1);
     expect(afterRecovery).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
     expect(await recovered).toEqual({ text: 'recovered', error: false });
@@ -310,7 +369,7 @@ describe('Google pacing and backoff', () => {
   });
 });
 
-describe('automatic MyMemory fallback lane', () => {
+describe('automatic backup fallback lane', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => {
     jest.clearAllTimers();
@@ -350,7 +409,7 @@ describe('automatic MyMemory fallback lane', () => {
       expect((first as any).message).not.toContain('do-not-copy');
       expect(queue.diagnostics()).toMatchObject({
         scope: 'application',
-        googleCooldownMs: 5000,
+        googleCooldownMs: QUEUE_LIMITS.backoffBaseMs,
         lastGoogleFailure: {
           kind: status === 429 ? 'rate-limited' : 'unavailable',
           httpStatus: status,
@@ -366,13 +425,13 @@ describe('automatic MyMemory fallback lane', () => {
         true,
         backup,
       );
-      await jest.advanceTimersByTimeAsync(1000);
+      await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
       expect(await duringCooldown).toMatchObject({
         message: expect.stringContaining(`Google HTTP ${status}`),
       });
       expect(google).toHaveBeenCalledTimes(1);
       expect(backup).toHaveBeenCalledTimes(2);
-      await jest.advanceTimersByTimeAsync(4000);
+      await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.backoffBaseMs);
       expect(
         await queue.enqueue(
           'another-account',
@@ -397,24 +456,24 @@ describe('automatic MyMemory fallback lane', () => {
       .mockResolvedValueOnce({ text: '', error: true, rateLimited: true })
       .mockResolvedValue({ text: 'Google result', error: false });
     const fallback = jest.fn(async () => ({
-      text: 'MyMemory result',
+      text: 'Backup result',
       error: false,
-      provider: 'MyMemory',
+      provider: 'Microsoft',
     }));
     const first = queue.enqueue('a', true, google, true, fallback);
     expect(await first).toMatchObject({
-      text: 'MyMemory result',
+      text: 'Backup result',
       error: false,
     });
     expect(google).toHaveBeenCalledTimes(1);
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(queue.googleUnavailable()).toBe(true);
     const next = queue.enqueue('b', false, google, true, fallback);
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
     await next;
     expect(google).toHaveBeenCalledTimes(1);
     expect(fallback).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(4000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.backoffBaseMs);
     const recovered = queue.enqueue('c', true, google, true, fallback);
     expect(await recovered).toEqual({ text: 'Google result', error: false });
     expect(google).toHaveBeenCalledTimes(2);
@@ -458,7 +517,7 @@ describe('automatic MyMemory fallback lane', () => {
       true,
       backup,
     );
-    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(QUEUE_LIMITS.googleSpacingMs);
     expect(await invalid).toMatchObject({ error: true });
     expect(backup).not.toHaveBeenCalled();
     queue.dispose();
@@ -481,6 +540,8 @@ describe('automatic MyMemory fallback lane', () => {
     });
     expect(google).toHaveBeenCalledTimes(1);
     expect(backup).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(queue.diagnostics()).toMatchObject({ active: 0, waiting: 0 });
     queue.dispose();
   });
 });

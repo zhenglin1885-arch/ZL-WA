@@ -1,63 +1,94 @@
 // Runtime theme colors; keep the native webview and window geometry independent.
+// iOS-style palette. A few values are pinned by scripts/verify-*-ui.mjs and must
+// not change: dark --zl-surface #1d1f1f, light --zl-surface #fff, --zl-text
+// (#ecedee / #1f2328), dark --zl-selected rgba(77,141,255,.15), --zl-badge
+// #d93a42 and --zl-online #2fcf7a.
 body.theme__dark {
   --zl-surface: #1d1f1f;
-  --zl-card: #262828;
-  --zl-control: #2e3030;
-  --zl-field: #161717;
-  --zl-line: #2d2f31;
-  --zl-field-line: #3a3d3f;
+  --zl-card: #2c2c2e;
+  --zl-control: #3a3a3c;
+  --zl-field: rgba(118, 118, 128, 0.24);
+  --zl-line: rgba(84, 84, 88, 0.6);
+  --zl-field-line: rgba(84, 84, 88, 0.65);
   --zl-text: #ecedee;
-  --zl-text-strong-2: #c3c7cc;
-  --zl-text-2: #a5a9ae;
-  --zl-text-3: #8f9499;
-  --zl-accent: #2f6bde;
-  --zl-accent-hover: #3b78ea;
+  --zl-text-strong-2: #d1d1d6;
+  --zl-text-2: #aeaeb2;
+  --zl-text-3: #8e8e93;
+  --zl-accent: #0a84ff;
+  --zl-accent-hover: #409cff;
   --zl-selected: rgba(77, 141, 255, 0.15);
-  --zl-selected-ring: rgba(77, 141, 255, 0.6);
-  --zl-selected-text: #cfe0ff;
-  --zl-success: #6edc9f;
-  --zl-success-dot: #3ccb7f;
-  --zl-warning: #f2c766;
-  --zl-danger-text: #f2898e;
-  --zl-danger-ring: rgba(240, 82, 89, 0.55);
+  --zl-selected-ring: rgba(10, 132, 255, 0.55);
+  --zl-selected-text: #64b0ff;
+  --zl-success: #30d158;
+  --zl-success-dot: #30d158;
+  --zl-warning: #ffd60a;
+  --zl-danger-text: #ff6961;
+  --zl-danger-ring: rgba(255, 69, 58, 0.55);
   --zl-badge: #d93a42;
   --zl-online: #2fcf7a;
-  --zl-table: #222424;
-  --zl-table-stripe: #313434;
-  --zl-table-head: #1a1c1c;
-  --zl-table-head-line: #3a3d3f;
-  --zl-table-border: #2d2f31;
-  --zl-dialog-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --zl-table: #242426;
+  --zl-table-stripe: #2a2a2c;
+  --zl-table-head: #1d1f1f;
+  --zl-table-head-line: rgba(84, 84, 88, 0.6);
+  --zl-table-border: rgba(84, 84, 88, 0.45);
+  --zl-dialog-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 20px 48px rgba(0, 0, 0, 0.5);
+  // iOS fills, bars and controls.
+  --zl-fill: rgba(118, 118, 128, 0.24);
+  --zl-fill-2: rgba(118, 118, 128, 0.32);
+  --zl-hover: rgba(255, 255, 255, 0.06);
+  --zl-pressed: rgba(255, 255, 255, 0.1);
+  --zl-bar: rgba(29, 31, 31, 0.78);
+  --zl-seg-thumb: #636366;
+  --zl-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --zl-switch-off: rgba(120, 120, 128, 0.32);
+  --zl-switch-on: #30d158;
+  --zl-scroll-thumb: rgba(255, 255, 255, 0.22);
+  --zl-scroll-thumb-hover: rgba(255, 255, 255, 0.36);
+  --zl-focus-halo: rgba(10, 132, 255, 0.35);
 }
 body:not(.theme__dark) {
   --zl-surface: #ffffff;
-  --zl-card: #f4f5f7;
-  --zl-control: #e9ebee;
-  --zl-field: #f1f2f4;
-  --zl-line: #e6e8eb;
-  --zl-field-line: #d6d9de;
+  --zl-card: #f2f2f7;
+  --zl-control: #e5e5ea;
+  --zl-field: rgba(118, 118, 128, 0.12);
+  --zl-line: rgba(60, 60, 67, 0.18);
+  --zl-field-line: rgba(60, 60, 67, 0.18);
   --zl-text: #1f2328;
-  --zl-text-strong-2: #3d434b;
-  --zl-text-2: #5f6670;
-  --zl-text-3: #6b7280;
-  --zl-accent: #2f6bde;
-  --zl-accent-hover: #2860cc;
-  --zl-selected: rgba(47, 107, 222, 0.10);
-  --zl-selected-ring: rgba(47, 107, 222, 0.55);
-  --zl-selected-text: #1d4ed8;
-  --zl-success: #15803d;
-  --zl-success-dot: #3ccb7f;
-  --zl-warning: #a16207;
-  --zl-danger-text: #c62828;
-  --zl-danger-ring: rgba(240, 82, 89, 0.55);
+  --zl-text-strong-2: #3a3a3c;
+  --zl-text-2: rgba(60, 60, 67, 0.72);
+  --zl-text-3: #8e8e93;
+  --zl-accent: #007aff;
+  --zl-accent-hover: #0066d6;
+  --zl-selected: rgba(0, 122, 255, 0.1);
+  --zl-selected-ring: rgba(0, 122, 255, 0.5);
+  --zl-selected-text: #007aff;
+  --zl-success: #248a3d;
+  --zl-success-dot: #34c759;
+  --zl-warning: #b25000;
+  --zl-danger-text: #d70015;
+  --zl-danger-ring: rgba(255, 59, 48, 0.5);
   --zl-badge: #d93a42;
   --zl-online: #2fcf7a;
   --zl-table: #ffffff;
-  --zl-table-stripe: #ebeef3;
-  --zl-table-head: #f6f7f9;
-  --zl-table-head-line: #d6d9de;
-  --zl-table-border: #e6e8eb;
-  --zl-dialog-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  --zl-table-stripe: #f9f9fb;
+  --zl-table-head: #f2f2f7;
+  --zl-table-head-line: rgba(60, 60, 67, 0.18);
+  --zl-table-border: rgba(60, 60, 67, 0.12);
+  --zl-dialog-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 20px 48px rgba(0, 0, 0, 0.16);
+  --zl-fill: rgba(118, 118, 128, 0.12);
+  --zl-fill-2: rgba(118, 118, 128, 0.2);
+  --zl-hover: rgba(0, 0, 0, 0.04);
+  --zl-pressed: rgba(0, 0, 0, 0.08);
+  --zl-bar: rgba(255, 255, 255, 0.78);
+  --zl-seg-thumb: #ffffff;
+  --zl-seg-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --zl-switch-off: rgba(120, 120, 128, 0.16);
+  --zl-switch-on: #34c759;
+  --zl-scroll-thumb: rgba(0, 0, 0, 0.2);
+  --zl-scroll-thumb-hover: rgba(0, 0, 0, 0.34);
+  --zl-focus-halo: rgba(0, 122, 255, 0.3);
 }
 
 // Shared visual tokens. Layout constants preserve the tested window/webview geometry.
@@ -94,32 +125,58 @@ $zl-rail-selected: var(--zl-selected);
 $zl-rail-selected-text: var(--zl-selected-text);
 $zl-info-bg: var(--zl-card);
 $zl-info-text: var(--zl-text-2);
-$zl-avatar-start: #3b5a8c;
-$zl-avatar-end: #2a3f63;
+// iOS contact-style neutral avatar gradient (systemGray family).
+$zl-avatar-start: #a2a7b4;
+$zl-avatar-end: #7d828f;
 $zl-status-idle: #9299a3;
 $zl-status-warning: #edb136;
-$zl-drag: #579dff;
+$zl-drag: #0a84ff;
 $zl-light-theme: #7367f0;
+// $zl-light-panel / $zl-light-text are pinned by verify-rounded-ui (bulk chrome).
 $zl-light-panel: #f6f8fc;
-$zl-light-tool-panel: #e8edf4;
+$zl-light-tool-panel: #f2f2f7;
 $zl-light-card: #fff;
 $zl-light-text: #263247;
-$zl-light-text-2: #657289;
-$zl-light-line: #d5dce8;
+$zl-light-text-2: #6c6c70;
+$zl-light-line: #d1d1d6;
 $zl-light-hover: rgba(255, 255, 255, 0.18);
 $zl-light-selection: rgba(255, 255, 255, 0.22);
-$zl-light-info: #eaf1fc;
-$zl-shadow-primary: 0 6px 16px rgba(47, 107, 222, 0.28);
+$zl-light-info: #eaf3ff;
+$zl-shadow-primary: none;
 $zl-shadow-popup: var(--zl-dialog-shadow);
-$zl-shadow-focus: 0 0 0 3px rgba(77, 141, 255, 0.2);
+$zl-shadow-focus: 0 0 0 3px var(--zl-focus-halo, rgba(0, 122, 255, 0.3));
 $zl-shadow-selection: inset 0 0 0 1.5px $zl-accent-ring;
 $zl-status-ring: 0 0 0 2.5px $zl-card;
 $zl-light-status-ring: 0 0 0 2.5px var(--zl-light-theme, $zl-light-theme);
 $zl-light-selection-ring: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+// Apple-like typography and motion.
+$zl-font:
+  -apple-system,
+  BlinkMacSystemFont,
+  'SF Pro Text',
+  'PingFang SC',
+  'Segoe UI',
+  'Microsoft YaHei',
+  sans-serif;
+$zl-font-rounded:
+  'ZL Unread Rounded',
+  'SF Pro Rounded',
+  -apple-system,
+  BlinkMacSystemFont,
+  'Segoe UI',
+  sans-serif;
+$zl-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+$zl-duration: 0.18s;
+$zl-hover: var(--zl-hover);
+$zl-fill: var(--zl-fill);
+$zl-separator: var(--zl-line);
 $zl-transition:
-  background-color 0.15s ease,
-  box-shadow 0.15s ease,
-  color 0.15s ease;
+  background-color $zl-duration $zl-ease,
+  border-color $zl-duration $zl-ease,
+  color $zl-duration $zl-ease,
+  opacity $zl-duration $zl-ease;
+// iOS control radius (buttons/segmented); 12px fields stay $zl-radius-md.
+$zl-radius-control: 10px;
 
 // Fixed dimensions, font scale, and borders used by application chrome.
 $zl-size-1: 1px;
@@ -200,6 +257,7 @@ $zl-size-1800: 1800px;
   color: $zl-white;
   font-size: 12px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
 }
@@ -228,12 +286,71 @@ $zl-size-1800: 1800px;
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
+    background: transparent;
+  }
+  &::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-track,
+  &::-webkit-scrollbar-corner,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
   &::-webkit-scrollbar-thumb,
   ::-webkit-scrollbar-thumb {
-    background: $zl-field-line;
+    background: var(--zl-scroll-thumb, rgba(128, 128, 128, 0.35));
     border-radius: $zl-radius-pill;
     border: 2px solid transparent;
     background-clip: padding-box;
+  }
+  &::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--zl-scroll-thumb-hover, rgba(128, 128, 128, 0.5));
+  }
+}
+// Translucent "material" bar. Use only on a few fixed bars, never list rows.
+@mixin zl-material-bar {
+  background: var(--zl-bar);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+// iOS-style segmented control track + thumb for a group of buttons.
+@mixin zl-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 0 !important;
+  border-radius: $zl-radius-sm + 1px;
+  background: var(--zl-fill) !important;
+  box-shadow: none !important;
+  > button,
+  button {
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: $zl-radius-sm - 1px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--zl-text) !important;
+    font-weight: 500;
+    transition: $zl-transition;
+    &:hover:not(:disabled):not([aria-pressed='true']) {
+      background: var(--zl-hover) !important;
+    }
+    &[aria-pressed='true'] {
+      background: var(--zl-seg-thumb) !important;
+      box-shadow: var(--zl-seg-shadow) !important;
+      color: var(--zl-text) !important;
+      font-weight: 600;
+    }
+  }
+}
+@mixin zl-reduced-motion {
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    * {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

@@ -1,9 +1,15 @@
-/* Read-only bridge for the original WhatsApp Web connection. No SDK, credentials,
+/* Connection observer with a guarded soft reconnect via the native socket. No SDK, credentials,
  * QR values, browser API replacements or native module mutations are involved. */
 export function configureNativeConnection(): boolean {
   if (globalThis.location.hostname !== 'web.whatsapp.com') return false;
   const page = window as any;
-  if (page.__zlWaNativeConnection?.version === 1) return true;
+  if (page.__zlWaNativeConnection?.version === 2) return true;
+  // A long-lived page may still run an older bridge without the watchdog.
+  try {
+    page.__zlWaNativeConnection?.dispose?.();
+  } catch {
+    /* Replaced below. */
+  }
   // eslint-disable-next-line unicorn/consistent-function-scoping -- Serialized guest function must keep its helper in scope.
   const chatPresent = () =>
     Boolean(document.querySelector('#pane-side, #side'));
@@ -338,6 +344,93 @@ export function configureNativeConnection(): boolean {
     object.on(event, fn);
     bindings.push(() => object.off(event, fn));
   };
+  // Soft reconnect: only for an account that has already reached its chats,
+  // only while the OS reports a network, never during pairing/conflict/logout.
+  let degradedSince = 0;
+  let nextReconnectAt = 0;
+  let reconnectAttempts = 0;
+  let everConnected = false;
+  const reconnectNow = (bus: any) => {
+    if (typeof bus?.triggerReconnectSocket !== 'function') return;
+    reconnectAttempts += 1;
+    nextReconnectAt =
+      Date.now() + Math.min(120_000, 15_000 * 2 ** reconnectAttempts);
+    record('watchdog-reconnect', bus.socketState);
+    try {
+      void Promise.resolve(bus.triggerReconnectSocket()).catch(() => {});
+    } catch {
+      /* WhatsApp keeps its own retry loop when this hook is unavailable. */
+    }
+  };
+  let onlineTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancelOnline = () => {
+    if (onlineTimer === undefined) return;
+    clearTimeout(onlineTimer);
+    onlineTimer = undefined;
+  };
+  const recoverable = (bus: any) =>
+    !disposed &&
+    everConnected &&
+    ['TIMEOUT', 'OPENING'].includes(bus?.socketState) &&
+    globalThis.navigator?.onLine !== false &&
+    chatPresent();
+  const watchdog = (bus: any) => {
+    const socket = bus?.socketState;
+    if (socket === 'CONNECTED') {
+      everConnected = chatPresent();
+      degradedSince = 0;
+      reconnectAttempts = 0;
+      nextReconnectAt = 0;
+      cancelOnline();
+      return;
+    }
+    if (!recoverable(bus)) {
+      if (
+        [
+          'PAIRING',
+          'UNPAIRED',
+          'UNPAIRED_IDLE',
+          'LOGOUT',
+          'LOGGED_OUT',
+        ].includes(socket)
+      )
+        everConnected = false;
+      degradedSince = 0;
+      cancelOnline();
+      return;
+    }
+    if (!degradedSince) degradedSince = Date.now();
+    if (
+      onlineTimer !== undefined ||
+      Date.now() - degradedSince < 15_000 ||
+      Date.now() < nextReconnectAt
+    )
+      return;
+    reconnectNow(bus);
+  };
+  const online = () => {
+    const bus = backend();
+    if (
+      onlineTimer !== undefined ||
+      !recoverable(bus) ||
+      Date.now() < nextReconnectAt
+    )
+      return;
+    onlineTimer = setTimeout(() => {
+      onlineTimer = undefined;
+      if (
+        bus === backend() &&
+        recoverable(bus) &&
+        Date.now() >= nextReconnectAt
+      )
+        reconnectNow(bus);
+    }, 1500);
+  };
+  page.addEventListener?.('online', online);
+  bindings.push(() => {
+    cancelOnline();
+    page.removeEventListener?.('online', online);
+  });
   const observe = () => {
     if (disposed) return;
     const surface = passkeySurface();
@@ -390,6 +483,7 @@ export function configureNativeConnection(): boolean {
         });
       record('backend-observed', bus.socketState);
     }
+    watchdog(bus);
     const links = module('WAWebLinkDeviceEvents')?.WAWebLinkDeviceEvents;
     if (links && links !== boundLinks) {
       boundLinks = links;
@@ -487,7 +581,7 @@ export function configureNativeConnection(): boolean {
     readyCallbacks.clear();
   };
   page.__zlWaNativeConnection = {
-    version: 1,
+    version: 2,
     read,
     ready,
     socket: () => socketFacade,

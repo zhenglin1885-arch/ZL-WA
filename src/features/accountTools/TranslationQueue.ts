@@ -22,16 +22,30 @@ interface Job {
   resolve: (value: any) => void;
   reject: (error: unknown) => void;
 }
-// Bound traffic across accounts. Google shares one paced lane because several
-// accounts may use the same public IP; changing accounts must not defeat 429.
+// Tuned so a burst of customer messages is translated within seconds instead of
+// queuing behind one slow request: several requests may run in parallel, but
+// Google traffic still shares one paced lane because many accounts can exit
+// through the same public IP and changing accounts must not defeat 429.
+export const QUEUE_LIMITS = {
+  maxActive: 6,
+  perAccount: 2,
+  googleConcurrency: 2,
+  googleSpacingMs: 250,
+  deadlineMs: 45_000,
+  backoffBaseMs: 3000,
+  backoffMaxMs: 60_000,
+  maxWaiting: 400,
+} as const;
 export default class TranslationQueue {
   private jobs = new Set<Job>();
 
-  private active = new Set<string>();
+  private active = new Map<string, number>();
+
+  private activeCount = 0;
 
   private waiting: Job[] = [];
 
-  private googleActive = false;
+  private googleActive = 0;
 
   private googleNext = 0;
 
@@ -58,7 +72,7 @@ export default class TranslationQueue {
     manual = false,
   ): Promise<T | F> {
     if (this.disposed) return Promise.reject(new Error('翻译队列已停止'));
-    if (this.waiting.length >= 240)
+    if (this.waiting.length >= QUEUE_LIMITS.maxWaiting)
       return Promise.reject(new Error('翻译队列繁忙，请稍后重试'));
     let queued: Job | undefined;
     const request = new Promise<T | F>((resolve, reject) => {
@@ -79,7 +93,7 @@ export default class TranslationQueue {
         fallback,
         manual,
         controller,
-        deadlineAt: Date.now() + 120_000,
+        deadlineAt: Date.now() + QUEUE_LIMITS.deadlineMs,
         attempts: 0,
         resolve: value => {
           if (!settled) {
@@ -100,7 +114,7 @@ export default class TranslationQueue {
         this.waiting = this.waiting.filter(item => item !== job);
         job.reject(new Error('翻译等待超时，请稍后重试或切换翻译通道'));
         this.drain();
-      }, 120_000);
+      }, QUEUE_LIMITS.deadlineMs);
       this.jobs.add(job);
       queued = job;
       this.waiting.push(job);
@@ -123,8 +137,8 @@ export default class TranslationQueue {
     return {
       scope: 'application',
       waiting: this.waiting.length,
-      active: this.active.size,
-      googleActive: this.googleActive,
+      active: this.activeCount,
+      googleActive: this.googleActive > 0,
       googleCooldownMs: Math.max(0, this.googleCooldown - Date.now()),
       lastGoogleFailure: this.googleFailure ? { ...this.googleFailure } : null,
     };
@@ -170,79 +184,88 @@ export default class TranslationQueue {
     );
   }
 
+  private usesGoogleLane(job: Job): boolean {
+    // During a cooldown a job with a backup goes straight to the backup and
+    // does not occupy the paced Google lane.
+    return job.google && !(job.fallback && this.googleUnavailable());
+  }
+
   private eligible(job: Job): boolean {
+    if (Date.now() >= job.deadlineAt) return false;
+    if ((this.active.get(job.accountId) || 0) >= QUEUE_LIMITS.perAccount)
+      return false;
+    if (!job.google) return true;
+    if (!job.fallback && this.googleUnavailable()) return false;
+    if (!this.usesGoogleLane(job)) return true;
     return (
-      Date.now() < job.deadlineAt &&
-      !this.active.has(job.accountId) &&
-      (!job.google ||
-        (!this.googleActive &&
-          Date.now() >= this.googleNext &&
-          (Boolean(job.fallback) || !this.googleUnavailable())))
+      this.googleActive < QUEUE_LIMITS.googleConcurrency &&
+      Date.now() >= this.googleNext
     );
   }
 
   private drain(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.disposed || this.active.size >= 3) return;
-    const priority = this.waiting.findIndex(
-      job => job.outgoing && this.eligible(job),
-    );
-    const manual = this.waiting.findIndex(
-      job => job.manual && this.eligible(job),
-    );
-    const index =
-      priority >= 0
-        ? priority
-        : manual >= 0
-          ? manual
-          : this.waiting.findIndex(job => this.eligible(job));
-    if (index < 0) {
-      if (
-        !this.googleActive &&
-        this.waiting.some(job => job.google && !this.active.has(job.accountId))
-      ) {
-        this.timer = setTimeout(
-          () => this.drain(),
-          Math.min(
-            2_147_483_647,
-            Math.max(
-              1,
-              Math.min(
-                ...this.waiting
-                  .filter(job => job.google && !this.active.has(job.accountId))
-                  .map(job =>
-                    Math.max(
-                      this.googleNext,
-                      job.fallback ? 0 : this.googleCooldown,
-                    ),
-                  ),
-              ) - Date.now(),
-            ),
-          ),
-        );
-      }
-      return;
+    if (this.disposed) return;
+    while (this.activeCount < QUEUE_LIMITS.maxActive) {
+      const priority = this.waiting.findIndex(
+        job => job.outgoing && this.eligible(job),
+      );
+      const manual =
+        priority >= 0
+          ? -1
+          : this.waiting.findIndex(job => job.manual && this.eligible(job));
+      const index =
+        priority >= 0
+          ? priority
+          : manual >= 0
+            ? manual
+            : this.waiting.findIndex(job => this.eligible(job));
+      if (index < 0) break;
+      const [job] = this.waiting.splice(index, 1);
+      this.start(job);
     }
-    const [job] = this.waiting.splice(index, 1);
-    this.active.add(job.accountId);
+    if (this.activeCount >= QUEUE_LIMITS.maxActive) return;
+    const blocked = this.waiting.filter(
+      job =>
+        job.google &&
+        (this.active.get(job.accountId) || 0) < QUEUE_LIMITS.perAccount,
+    );
+    if (blocked.length === 0) return;
+    if (
+      this.googleActive >= QUEUE_LIMITS.googleConcurrency &&
+      blocked.every(job => this.usesGoogleLane(job))
+    )
+      return; // A finishing Google request drains again.
+    const wakeAt = Math.min(
+      ...blocked.map(job =>
+        Math.max(this.googleNext, job.fallback ? 0 : this.googleCooldown),
+      ),
+    );
+    this.timer = setTimeout(
+      () => this.drain(),
+      Math.min(2_147_483_647, Math.max(1, wakeAt - Date.now())),
+    );
+  }
+
+  private start(job: Job): void {
+    this.active.set(job.accountId, (this.active.get(job.accountId) || 0) + 1);
+    this.activeCount += 1;
+    // eslint-disable-next-line no-param-reassign -- queue-owned job record
     job.attempts += 1;
-    if (job.google) {
-      this.googleActive = true;
-      this.googleNext = Date.now() + 1000;
-    }
     const usingFallback =
       job.google && Boolean(job.fallback) && this.googleUnavailable();
+    let lane = job.google && !usingFallback;
+    if (lane) {
+      this.googleActive += 1;
+      this.googleNext = Date.now() + QUEUE_LIMITS.googleSpacingMs;
+    }
     const task = this.execute(job, usingFallback);
     task
       .then(async value => {
         if (job.controller.signal.aborted) return;
         const result = value as ProviderResult | undefined;
-        if (
-          job.google &&
-          !usingFallback &&
-          (result?.rateLimited || result?.unavailable)
-        ) {
+        if (lane && (result?.rateLimited || result?.unavailable)) {
           this.googleFailure = {
             kind: result.rateLimited ? 'rate-limited' : 'unavailable',
             httpStatus:
@@ -255,14 +278,20 @@ export default class TranslationQueue {
           };
           this.googleFailures += 1;
           const backoff = Math.min(
-            120_000,
-            5000 * 2 ** Math.min(5, this.googleFailures - 1),
+            QUEUE_LIMITS.backoffMaxMs,
+            QUEUE_LIMITS.backoffBaseMs *
+              2 ** Math.min(5, this.googleFailures - 1),
           );
           const delay = Math.max(backoff, result.retryAfterMs || 0);
           this.googleCooldown = Math.max(
             this.googleCooldown,
             Date.now() + delay,
           );
+          // A slow backup still counts against its account and global limits.
+          // It must not hold up the next Google probe or queued backups.
+          lane = false;
+          this.googleActive -= 1;
+          this.drain();
           if (job.fallback && !this.disposed) {
             try {
               job.resolve(this.describeFallback(await this.execute(job, true)));
@@ -281,9 +310,10 @@ export default class TranslationQueue {
             message: `Google ${result.rateLimited ? '请求过于频繁' : '连接或服务暂不可用'}，已自动重试 ${job.attempts - 1} 次；请约 ${Math.ceil(delay / 1000)} 秒后重试`,
           });
         } else {
+          // The other Google request may have received Retry-After meanwhile.
           if (
-            job.google &&
-            !usingFallback &&
+            lane &&
+            !this.googleUnavailable() &&
             result?.error === false &&
             !result.fromCache
           ) {
@@ -295,10 +325,12 @@ export default class TranslationQueue {
         }
       }, job.reject)
       .finally(() => {
-        this.active.delete(job.accountId);
-        if (job.google) this.googleActive = false;
+        const count = (this.active.get(job.accountId) || 1) - 1;
+        if (count > 0) this.active.set(job.accountId, count);
+        else this.active.delete(job.accountId);
+        this.activeCount -= 1;
+        if (lane) this.googleActive -= 1;
         this.drain();
       });
-    this.drain();
   }
 }

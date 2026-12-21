@@ -560,7 +560,8 @@ describe('ServiceWebview', () => {
       const snapshots = components.map(
         component => component.props.service.accountSnapshot,
       );
-      await jest.advanceTimersByTimeAsync(12_000);
+      // Background online accounts refresh their status every 30 s.
+      await jest.advanceTimersByTimeAsync(24_000);
       expect(calls()).toBe(75);
       await jest.advanceTimersByTimeAsync(6000);
       expect(calls()).toBe(100);

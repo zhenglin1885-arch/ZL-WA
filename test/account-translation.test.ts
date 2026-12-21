@@ -1,5 +1,9 @@
 /* eslint-disable jest/no-conditional-expect -- Each protocol/provider branch checks its distinct wire format. */
-import { translateAccount } from '../src/electron/accountTranslation';
+import {
+  translateAccount,
+  GOOGLE_HTML_URL,
+  GOOGLE_GTX_URL,
+} from '../src/electron/accountTranslation';
 
 const response = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
@@ -101,8 +105,10 @@ it('fails closed on unavailable or malformed providers', async () => {
 it('keeps every translated segment of a multiline Google caption', async () => {
   const caption =
     'Lucas Henrique Varella\nCEO | Oravion Capital\n\nGestão de riscos de portfólios de investimentos.';
-  const transport = jest.fn(async (_url: string, init: RequestInit) => {
-    expect(new URLSearchParams(init.body as string).get('q')).toBe(caption);
+  const bodies: string[] = [];
+  const transport = jest.fn(async (url: string, init: RequestInit) => {
+    if (url !== GOOGLE_GTX_URL) return response({}, 503);
+    bodies.push(new URLSearchParams(init.body as string).get('q') || '');
     return response([
       [
         ['卢卡斯\n', 'Lucas Henrique Varella\n'],
@@ -120,6 +126,59 @@ it('keeps every translated segment of a multiline Google caption', async () => {
     text: '卢卡斯\n首席执行官 | 欧瑞维资本\n\n投资组合风险管理。',
     error: false,
   });
+  expect(bodies).toEqual([caption]);
+});
+
+it('uses Chrome page translation first and keeps line breaks and markup-like text', async () => {
+  const transport = jest.fn(async (_url: string, init: RequestInit) => {
+    expect(JSON.parse(init.body as string)).toEqual([
+      [['Olá<br>a &lt;b&gt; &amp; c'], 'auto', 'zh-CN'],
+      'wt_lib',
+    ]);
+    return response([['你好<br>a &lt;b&gt; &amp; c'], ['pt']]);
+  });
+  expect(
+    await translateAccount(
+      transport,
+      'Olá\na <b> & c',
+      'zh-CN',
+      'Google',
+      'auto',
+      'account-key',
+    ),
+  ).toEqual({ text: '你好\na <b> & c', error: false });
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport).toHaveBeenCalledWith(
+    GOOGLE_HTML_URL,
+    expect.objectContaining({
+      method: 'POST',
+      redirect: 'error',
+      headers: expect.objectContaining({ 'X-Goog-API-Key': 'account-key' }),
+    }),
+  );
+});
+
+it('falls back to the second Google route before reporting a failure', async () => {
+  const transport = jest.fn(async (url: string) =>
+    url === GOOGLE_HTML_URL
+      ? response({}, 429)
+      : response([[['你好', 'hello']]]),
+  );
+  expect(
+    await translateAccount(
+      transport,
+      'hello',
+      'zh-CN',
+      'Google',
+      'auto',
+      'account-key',
+    ),
+  ).toEqual({ text: '你好', error: false });
+  expect(transport.mock.calls.map(call => call[0])).toEqual([
+    GOOGLE_HTML_URL,
+    GOOGLE_GTX_URL,
+  ]);
+  expect(JSON.stringify(transport.mock.calls[1])).not.toContain('account-key');
 });
 
 it('reports Google no-key HTTP 429 as rate limiting without implying paid quota', async () => {
@@ -136,6 +195,7 @@ it('reports Google no-key HTTP 429 as rate limiting without implying paid quota'
   expect(result.message).toContain('临时限流');
   expect(result.message).not.toContain('额度');
   expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport).toHaveBeenCalledWith(GOOGLE_GTX_URL, expect.anything());
 });
 
 it.each(['12', new Date(Date.now() + 30_000).toUTCString(), 'invalid'])(

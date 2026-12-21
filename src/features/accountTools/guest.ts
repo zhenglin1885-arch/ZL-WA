@@ -38,7 +38,7 @@ export function translationTick(
   const page = window as any;
   const nativeMenu =
     '[role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [data-animate-dropdown], [data-animate-dropdown-item]';
-  const revision = 23;
+  const revision = 24;
   const previous = page.__zlTranslation;
   if (previous && (previous.revision !== revision || !previous.ready)) {
     // Long-lived webviews may outlive the host renderer. Retire old callbacks
@@ -833,17 +833,18 @@ export function translationTick(
     };
     state.expireIncoming = () => {
       for (const [id, job] of state.pending) {
-        if (
-          job.direction !== 'incoming' ||
-          Date.now() - job.createdAt < 150_000
-        )
+        if (job.direction !== 'incoming' || Date.now() - job.createdAt < 60_000)
           continue;
         state.pending.delete(id);
         state.queue = state.queue.filter(request => request.id !== id);
         const current = job.record;
         if (current?.status === 'pending') {
           current.status = 'idle';
-          current.autoAttempted = true;
+          // One quiet automatic retry before asking the user to click.
+          const retry = !job.manual && (current.autoRetries || 0) < 1;
+          current.autoRetries = (current.autoRetries || 0) + 1;
+          current.autoAttempted = !retry;
+          current.retryAt = Date.now() + 2000;
           current.button.disabled = false;
           current.button.hidden = false;
           current.button.textContent = '点击翻译';
@@ -1153,6 +1154,16 @@ export function translationTick(
         )
       )
         return;
+      // Performance: WhatsApp constantly mutates the chat list, presence and
+      // timers outside the open conversation. Only the conversation panel (or
+      // its replacement when switching chats) can change translatable bubbles.
+      const main = document.querySelector('#main');
+      if (main !== state.mainNode) state.mainNode = main;
+      else if (
+        main &&
+        !changes.some(change => main.contains(change.target as Node))
+      )
+        return;
       state.dirty = true;
       const next = chatKey();
       if (next !== state.activeChat) {
@@ -1167,12 +1178,17 @@ export function translationTick(
       }
       state.scheduleScan();
     });
+    state.mainNode = document.querySelector('#main');
     state.activeChat = chatKey();
     state.previewBlockedChat = config.preview ? state.activeChat : undefined;
     listen(
       document,
       'scroll',
-      () => {
+      (event: Event) => {
+        const main = document.querySelector('#main');
+        const target = event.target as Node | null;
+        if (main && target && target !== document && !main.contains(target))
+          return;
         state.dirty = true;
         state.scheduleScan();
       },
@@ -1240,7 +1256,7 @@ export function translationTick(
     config.incoming &&
     (state.dirty ||
       (state.autoDeferred && Date.now() >= state.settleUntil) ||
-      Date.now() - state.lastScan > 1500);
+      Date.now() - state.lastScan > 2500);
   if (scan) {
     state.dirty = false;
     state.autoDeferred = false;
@@ -1361,7 +1377,7 @@ export function translationTick(
         const container = document.createElement('div');
         container.dataset.zlTranslation = 'true';
         container.style.cssText =
-          'height:auto;clear:both;min-width:76px;max-width:100%;box-sizing:border-box;contain:inline-size;padding:6px 0 2px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:inherit';
+          'height:auto;clear:both;min-width:76px;max-width:100%;box-sizing:border-box;contain:inline-size;padding:4px 0 1px;margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:inherit';
         const sourceStyle = getComputedStyle(textNode);
         container.style.font = sourceStyle.font;
         container.style.lineHeight = sourceStyle.lineHeight;
@@ -1378,7 +1394,7 @@ export function translationTick(
         button.dataset.zlTranslate = 'true';
         button.textContent = '点击翻译';
         button.style.cssText =
-          'display:inline-flex;align-items:center;justify-content:center;flex:0 0 76px;width:76px;min-width:76px;max-width:none;height:34px;border:0;border-radius:5px;background:#175aff;color:#fff;padding:7px 10px;margin:4px 0;box-sizing:border-box;white-space:nowrap;word-break:normal;overflow-wrap:normal;writing-mode:horizontal-tb;cursor:pointer;font:13px/1.4 sans-serif';
+          'display:inline-flex;align-items:center;justify-content:flex-start;flex:0 0 auto;width:auto;min-width:76px;max-width:none;height:24px;border:0;border-radius:6px;background:transparent;color:#53bdeb;padding:2px 0;margin:2px 0;box-sizing:border-box;white-space:nowrap;word-break:normal;overflow-wrap:normal;writing-mode:horizontal-tb;cursor:pointer;font:500 13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;opacity:.92;transition:opacity .15s ease';
         const refresh = document.createElement('button');
         refresh.type = 'button';
         refresh.dataset.zlRetranslate = 'true';
@@ -1429,8 +1445,8 @@ export function translationTick(
             return;
           }
           if (
-            (!manual && state.pending.size >= 2) ||
-            state.pending.size >= 12
+            (!manual && state.pending.size >= 8) ||
+            state.pending.size >= 16
           ) {
             if (manual) state.notice('翻译队列繁忙，请稍后点击重试');
             return;
@@ -1543,7 +1559,8 @@ export function translationTick(
         config.preview &&
         state.previewBlockedChat !== state.chatKey() &&
         !record.autoAttempted &&
-        record.status !== 'done'
+        record.status !== 'done' &&
+        Date.now() >= (record.retryAt || 0)
       ) {
         if (
           Date.now() >= state.settleUntil &&
@@ -1562,7 +1579,7 @@ export function translationTick(
         .translationNodes(document, '[data-zl-translation]')
         .forEach((n: Element) => n.remove()),
     );
-  return drain ? state.queue.splice(0, 4) : [];
+  return drain ? state.queue.splice(0, 8) : [];
 }
 
 // Read-only cache discovery: this never queues a provider request.
@@ -1663,7 +1680,7 @@ export function translationResult(
     text: string;
     error: boolean;
     message?: string;
-    provider?: 'MyMemory';
+    provider?: 'MyMemory' | 'Microsoft';
   },
   phase: 'prepare' | 'selected' | 'complete' = 'prepare',
 ): boolean {
@@ -1821,6 +1838,13 @@ export function translationResult(
       record.status = 'idle';
       record.button.disabled = false;
       record.button.textContent = '点击翻译';
+      // The bubble was re-rendered while waiting: a successful result is in
+      // memo and restores on the next scan; a failure retries automatically.
+      if (!job.manual && (record.autoRetries || 0) < 1) {
+        record.autoRetries = (record.autoRetries || 0) + 1;
+        record.autoAttempted = false;
+        record.retryAt = Date.now() + 1500;
+      }
     }
     return false;
   }
@@ -1844,6 +1868,11 @@ export function translationResult(
     };
     if (state.withScroll) state.withScroll(record.container, showError);
     else showError();
+    if (!job.manual && (record.autoRetries || 0) < 1) {
+      record.autoRetries = (record.autoRetries || 0) + 1;
+      record.autoAttempted = false;
+      record.retryAt = Date.now() + 4000;
+    }
   } else if (state.restore) state.restore(record, result.text);
   else {
     record.status = 'done';

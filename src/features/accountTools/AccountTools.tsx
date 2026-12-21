@@ -214,9 +214,10 @@ const SettingsPanel = observer(
             (test === 'incoming'
               ? saved.translation.receiveEngine
               : saved.translation.engine);
+          const backup = provider === 'Microsoft' || provider === 'MyMemory';
           const outcome = result.error
             ? result.message || '翻译测试失败'
-            : `翻译测试成功（${provider === 'MyMemory' ? '备用 MyMemory' : provider}） ${result.text}`;
+            : `翻译测试成功（${backup ? `备用 ${provider}` : provider}） ${result.text}`;
           const timing = Number.isFinite(result.elapsedMs)
             ? ` · 耗时 ${result.elapsedMs} ms · 全局排队 ${result.waiting} 项`
             : '';
@@ -225,7 +226,7 @@ const SettingsPanel = observer(
               ? ` · Google 暂停请求，约 ${Math.ceil(result.googleCooldownMs / 1000)} 秒后可重试`
               : '';
           setNotice(
-            `${outcome}${timing}${cooldown}${provider === 'MyMemory' ? '。本次使用了备用通道，尚未确认 Google 恢复。' : ''}`,
+            `${outcome}${timing}${cooldown}${backup && !result.error ? '。本次使用了备用通道，尚未确认 Google 恢复。' : ''}`,
           );
         } else if (test) {
           const result = await ipcRenderer.invoke(
@@ -530,6 +531,15 @@ const SettingsPanel = observer(
                   value={config.translation.receiveTarget}
                   onChange={receiveTarget => translation({ receiveTarget })}
                 />
+                {(config.translation.engine === 'Google' ||
+                  config.translation.receiveEngine === 'Google') && (
+                  <small>
+                    Google 可免 Key 使用。设置有权限的 Key
+                    后优先使用网页翻译。Google
+                    限流或不可用时，待译文本会依次提交给
+                    Microsoft、MyMemory，成功后停止。
+                  </small>
+                )}
                 {[
                   ...new Set([
                     'OpenAI' as const,
@@ -538,20 +548,21 @@ const SettingsPanel = observer(
                     config.translation.receiveEngine,
                   ]),
                 ]
-                  .filter(
-                    engine =>
-                      engine !== 'Google' && engine !== 'LibreTranslate',
-                  )
+                  .filter(engine => engine !== 'LibreTranslate')
                   .map(engine => (
                     <details
                       key={engine}
                       className="tools-provider"
                       open={
-                        config.translation.engine === engine ||
-                        config.translation.receiveEngine === engine
+                        engine !== 'Google' &&
+                        (config.translation.engine === engine ||
+                          config.translation.receiveEngine === engine)
                       }
                     >
-                      <summary>{engine} API Key 设置（此账号）</summary>
+                      <summary>
+                        {engine} API Key 设置（
+                        {engine === 'Google' ? '此账号，可选' : '此账号'}）
+                      </summary>
                       <fieldset>
                         <legend>{engine} 配置</legend>
                         <label htmlFor={`provider-key-${engine}`}>

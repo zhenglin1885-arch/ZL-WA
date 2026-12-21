@@ -64,10 +64,15 @@ export async function createSocksBridge(
       socket.destroy();
     });
   };
-  const server = createServer((_request, response) => {
+  // Long-lived WhatsApp WebSocket tunnels must never hit Node's HTTP request
+  // timers (requestTimeout defaults to 5 minutes), otherwise SOCKS accounts
+  // drop every few minutes.
+  const server = createServer({ requestTimeout: 0 }, (_request, response) => {
     response.writeHead(405);
     response.end();
   });
+  server.timeout = 0;
+  server.requestTimeout = 0;
   server.on('connect', (request, stream, head) => {
     const client = stream as Socket;
     track(client);
@@ -227,6 +232,11 @@ export async function createSocksBridge(
       clearDeadline();
       upstream.setTimeout(0);
       client.setTimeout(0);
+      // Keep NAT/proxy mappings warm on idle tunnels and avoid Nagle delays.
+      for (const socket of [upstream, client]) {
+        socket.setKeepAlive(true, 30_000);
+        socket.setNoDelay(true);
+      }
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length > 0) upstream.write(head);
       upstream.pipe(client);

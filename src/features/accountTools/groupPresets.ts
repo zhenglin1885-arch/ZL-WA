@@ -1,6 +1,7 @@
 import type { Recipient } from './config';
 
-export type GroupPresetSlot = 'A' | 'B';
+export const groupPresetSlots = ['A', 'B', 'C'] as const;
+export type GroupPresetSlot = (typeof groupPresetSlots)[number];
 export type GroupPresetMode = 'bulk' | 'reply';
 export interface GroupPresetOwner {
   accountId: string;
@@ -9,6 +10,7 @@ export interface GroupPresetOwner {
 interface GroupPresetAccount extends GroupPresetOwner {
   A: string[];
   B: string[];
+  C: string[];
 }
 export interface GroupPresets {
   version: 1;
@@ -56,15 +58,17 @@ export function validateGroupPresets(input: unknown): GroupPresets {
     seen.add(ownerKey(account));
     const A = groups(account.A);
     const B = groups(account.B);
-    count += A.length + B.length;
-    return { accountId: account.accountId, ownerId: account.ownerId, A, B };
+    // Version 1 records saved before 7.4 only contain A and B.
+    const C = account.C === undefined ? [] : groups(account.C);
+    count += A.length + B.length + C.length;
+    return { accountId: account.accountId, ownerId: account.ownerId, A, B, C };
   });
   if (count > 100_000)
     throw new Error('群组方案记录过多，请先清空不再使用的方案');
   return { version: 1, accounts };
 }
 
-// A scoped host-side patch preserves other accounts and the other slot, including
+// A scoped host-side patch preserves other accounts and the other slots, including
 // when several dialogs have been opened since the last save.
 export function updateGroupPresets(
   previous: unknown,
@@ -74,12 +78,12 @@ export function updateGroupPresets(
   const update = input as GroupPresetUpdate;
   if (
     !update ||
-    !['A', 'B'].includes(update.slot) ||
+    !groupPresetSlots.includes(update.slot) ||
     !Array.isArray(update.accounts) ||
     update.accounts.length === 0 ||
     update.accounts.length > 1000
   )
-    throw new Error('请选择有效的账号及 A/B 方案');
+    throw new Error('请选择有效的账号及 A/B/C 方案');
   const accounts = new Map(
     state.accounts.map(account => [ownerKey(account), account]),
   );
@@ -94,13 +98,14 @@ export function updateGroupPresets(
       ownerId: account.ownerId,
       A: [],
       B: [],
+      C: [],
     };
     accounts.set(key, { ...record, [update.slot]: groups(account.groups) });
   }
   return validateGroupPresets({
     version: 1,
-    accounts: [...accounts.values()].filter(
-      account => account.A.length > 0 || account.B.length > 0,
+    accounts: [...accounts.values()].filter(account =>
+      groupPresetSlots.some(slot => account[slot].length > 0),
     ),
   });
 }

@@ -214,7 +214,7 @@ describe('two-phase native editor replacement guards', () => {
     expect(state.dirty).toBe(true);
     expect(input.innerText).toBe('edited while translating');
   });
-  it.each([undefined, 'MyMemory'] as const)(
+  it.each([undefined, 'MyMemory', 'Microsoft'] as const)(
     'retains successful %s results in the page cache',
     provider => {
       const record: any = {
@@ -245,6 +245,29 @@ describe('two-phase native editor replacement guards', () => {
       );
     },
   );
+  it('allows just one automatic retry and leaves a manual failure to the user', () => {
+    const record = {
+      container: { isConnected: true, style: {} },
+      button: { style: {} },
+      label: { style: {} },
+      autoAttempted: true,
+      autoRetries: 0,
+    };
+    state.config = { incoming: true };
+    state.incoming = new WeakMap([[input, record]]);
+    const job = { direction: 'incoming', input, text: input.innerText, record };
+    state.pending.set(3, { ...job, manual: true });
+    translationResult(3, 'document-1', { text: '', error: true });
+    expect(record.autoAttempted).toBe(true);
+    state.pending.set(4, job);
+    translationResult(4, 'document-1', { text: '', error: true });
+    expect(record.autoAttempted).toBe(false);
+    record.autoAttempted = true;
+    state.pending.set(5, job);
+    translationResult(5, 'document-1', { text: '', error: true });
+    expect(record.autoAttempted).toBe(true);
+    expect(record.autoRetries).toBe(1);
+  });
   it('retains a clickable retry on failed message preview and hides the button on success', () => {
     const record: any = {
       container: { isConnected: true, style: {} },

@@ -2,6 +2,209 @@ import type { TranslationEngine } from '../features/accountTools/config';
 import { LIVE_API_FERDIUM_LIBRETRANSLATE } from '../config';
 
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
+export interface AccountTranslationResult {
+  text: string;
+  error: boolean;
+  message?: string;
+  rateLimited?: boolean;
+  unavailable?: boolean;
+  retryAfterMs?: number;
+  httpStatus?: number;
+}
+
+// Only use the HTML endpoint with a key supplied for this account.
+export const GOOGLE_HTML_URL =
+  'https://translate-pa.googleapis.com/v1/translateHtml';
+export const GOOGLE_GTX_URL =
+  'https://translate.googleapis.com/translate_a/single';
+// A single Google step must never hold a message for long; the queue retries
+// through the fallback chain instead of waiting on one slow route.
+const GOOGLE_STEP_TIMEOUT = 9000;
+const PROVIDER_TIMEOUT = 20_000;
+
+export function decodeHtmlEntities(text: string): string {
+  const named: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    nbsp: '\u00A0',
+  };
+  return text.replaceAll(
+    /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
+    (match, entity: string) => {
+      if (!entity.startsWith('#')) return named[entity.toLowerCase()] || match;
+      const n =
+        entity[1].toLowerCase() === 'x'
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10);
+      return n > 0 && n <= 0x10_ff_ff && !(n >= 0xd8_00 && n <= 0xdf_ff)
+        ? String.fromCodePoint(n)
+        : match;
+    },
+  );
+}
+const toHtml = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll(/\r?\n/g, '<br>');
+const fromHtml = (html: string) =>
+  decodeHtmlEntities(
+    html
+      .replaceAll(/\s*<br\s*\/?>\s?/gi, '\n')
+      .replaceAll(/<\/?(?:b|i|u|span|a|font)(?:\s[^>]*)?>/gi, ''),
+  );
+
+const retryAfter = (response: Response) => {
+  const retry = response.headers?.get('retry-after');
+  const value = retry
+    ? Math.max(
+        0,
+        /^\d+(?:\.\d+)?$/.test(retry.trim())
+          ? Number(retry) * 1000
+          : Date.parse(retry) - Date.now(),
+      )
+    : 0;
+  return Number.isFinite(value) ? value : 0;
+};
+
+function httpFailure(
+  engine: TranslationEngine,
+  response: Response,
+): AccountTranslationResult {
+  const retryAfterMs = retryAfter(response);
+  return {
+    text: '',
+    error: true,
+    httpStatus: response.status,
+    ...(engine === 'Google' && response.status === 429
+      ? { rateLimited: true, retryAfterMs }
+      : {}),
+    ...(engine === 'Google' &&
+    (response.status === 408 ||
+      response.status === 403 ||
+      response.status >= 500)
+      ? { unavailable: true, retryAfterMs }
+      : {}),
+    message: `${engine} HTTP ${response.status}：${response.status === 401 || response.status === 403 ? '请检查 API Key、访问权限或网络地区' : response.status === 429 ? (engine === 'Google' ? '请求过于频繁，Google 已临时限流，请稍后重试' : '额度不足或请求过于频繁') : '请检查通道和账号代理连接'}`,
+  };
+}
+
+const googleFailure = (): AccountTranslationResult => ({
+  text: '',
+  error: true,
+  unavailable: true,
+  message: 'Google 连接失败或超时，请检查当前账号代理和翻译通道',
+});
+
+async function googleHtml(
+  transport: Transport,
+  text: string,
+  target: string,
+  source: string,
+  apiKey: string,
+): Promise<AccountTranslationResult> {
+  try {
+    const response = await transport(GOOGLE_HTML_URL, {
+      method: 'POST',
+      redirect: 'error',
+      headers: {
+        'Content-Type': 'application/json+protobuf',
+        'X-Goog-API-Key': apiKey,
+      },
+      body: JSON.stringify([[[toHtml(text)], source, target], 'wt_lib']),
+      signal: AbortSignal.timeout(GOOGLE_STEP_TIMEOUT),
+      cache: 'no-store',
+    });
+    if (!response.ok) return httpFailure('Google', response);
+    const data = await response.json();
+    const translated =
+      Array.isArray(data?.[0]) && typeof data[0][0] === 'string'
+        ? fromHtml(data[0][0])
+        : '';
+    if (!translated.trim()) return googleFailure();
+    return { text: translated, error: false };
+  } catch {
+    return googleFailure();
+  }
+}
+
+async function googleGtx(
+  transport: Transport,
+  text: string,
+  target: string,
+  source: string,
+): Promise<AccountTranslationResult> {
+  try {
+    const response = await transport(GOOGLE_GTX_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client: 'gtx',
+        sl: source,
+        tl: target,
+        dt: 't',
+        q: text,
+      }).toString(),
+      signal: AbortSignal.timeout(GOOGLE_STEP_TIMEOUT),
+      cache: 'no-store',
+    });
+    if (!response.ok) return httpFailure('Google', response);
+    const data = await response.json();
+    const translated = Array.isArray(data?.[0])
+      ? data[0]
+          .map((part: unknown[]) =>
+            typeof part?.[0] === 'string' ? part[0] : '',
+          )
+          .join('')
+      : '';
+    if (typeof translated !== 'string' || !translated.trim())
+      return googleFailure();
+    return { text: translated, error: false };
+  } catch {
+    return googleFailure();
+  }
+}
+
+// Two independent Google routes. Only when both fail does the queue treat
+// Google as limited/unavailable and move to the backup providers.
+async function translateGoogle(
+  transport: Transport,
+  text: string,
+  target: string,
+  source: string,
+  apiKey: string,
+): Promise<AccountTranslationResult> {
+  if (!apiKey) return googleGtx(transport, text, target, source);
+  const primary = await googleHtml(transport, text, target, source, apiKey);
+  if (!primary.error) return primary;
+  const secondary = await googleGtx(transport, text, target, source);
+  if (!secondary.error) return secondary;
+  const rateLimited = Boolean(primary.rateLimited || secondary.rateLimited);
+  return {
+    ...secondary,
+    ...(rateLimited
+      ? {
+          rateLimited: true,
+          unavailable: undefined,
+          retryAfterMs: Math.max(
+            primary.retryAfterMs || 0,
+            secondary.retryAfterMs || 0,
+          ),
+          message: secondary.rateLimited
+            ? secondary.message
+            : primary.message || secondary.message,
+          httpStatus: secondary.rateLimited
+            ? secondary.httpStatus
+            : primary.httpStatus,
+        }
+      : {}),
+  };
+}
+
 export async function translateAccount(
   transport: Transport,
   text: string,
@@ -10,37 +213,27 @@ export async function translateAccount(
   source: string,
   apiKey = '',
   model = '',
-): Promise<{
-  text: string;
-  error: boolean;
-  message?: string;
-  rateLimited?: boolean;
-  unavailable?: boolean;
-  retryAfterMs?: number;
-  httpStatus?: number;
-}> {
+): Promise<AccountTranslationResult> {
+  if (engine === 'Google') {
+    const result = await translateGoogle(
+      transport,
+      text,
+      target,
+      source,
+      apiKey.trim(),
+    );
+    if (result.unavailable === undefined) delete result.unavailable;
+    return result;
+  }
   try {
-    if (engine !== 'Google' && engine !== 'LibreTranslate' && !apiKey)
+    if (engine !== 'LibreTranslate' && !apiKey)
       throw new Error(`${engine} 需要填写 API Key 并应用配置`);
     let url: string;
     let body: unknown;
-    let headers: Record<string, string> = {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
     switch (engine) {
-      case 'Google': {
-        url = 'https://translate.googleapis.com/translate_a/single';
-        headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-        body = new URLSearchParams({
-          client: 'gtx',
-          sl: source,
-          tl: target,
-          dt: 't',
-          q: text,
-        }).toString();
-
-        break;
-      }
       case 'DeepL': {
         url = 'https://api-free.deepl.com/v2/translate';
         headers.Authorization = `DeepL-Auth-Key ${apiKey}`;
@@ -91,65 +284,26 @@ export async function translateAccount(
     const response = await transport(url, {
       method: 'POST',
       headers,
-      body: typeof body === 'string' ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT),
       cache: 'no-store',
     });
-    if (!response.ok) {
-      const retry = response.headers?.get('retry-after');
-      const retryAfterMs = retry
-        ? Math.max(
-            0,
-            /^\d+(?:\.\d+)?$/.test(retry.trim())
-              ? Number(retry) * 1000
-              : Date.parse(retry) - Date.now(),
-          )
-        : 0;
-      return {
-        text: '',
-        error: true,
-        httpStatus: response.status,
-        ...(engine === 'Google' && response.status === 429
-          ? {
-              rateLimited: true,
-              retryAfterMs: Number.isFinite(retryAfterMs) ? retryAfterMs : 0,
-            }
-          : {}),
-        ...(engine === 'Google' &&
-        (response.status === 408 ||
-          response.status === 403 ||
-          response.status >= 500)
-          ? {
-              unavailable: true,
-              retryAfterMs: Number.isFinite(retryAfterMs) ? retryAfterMs : 0,
-            }
-          : {}),
-        message: `${engine} HTTP ${response.status}：${response.status === 401 || response.status === 403 ? '请检查 API Key、访问权限或网络地区' : response.status === 429 ? (engine === 'Google' ? '请求过于频繁，Google 已临时限流，请稍后重试' : '额度不足或请求过于频繁') : '请检查通道和账号代理连接'}`,
-      };
-    }
+    if (!response.ok) return httpFailure(engine, response);
     const data = await response.json();
     const translated =
-      engine === 'Google'
-        ? Array.isArray(data?.[0])
-          ? data[0]
-              .map((part: unknown[]) =>
-                typeof part?.[0] === 'string' ? part[0] : '',
-              )
+      engine === 'DeepL'
+        ? data.translations?.[0]?.text
+        : engine === 'OpenAI'
+          ? data.output
+              ?.flatMap((item: any) => item.content ?? [])
+              .filter((part: any) => part.type === 'output_text')
+              .map((part: any) => part.text)
               .join('')
-          : ''
-        : engine === 'DeepL'
-          ? data.translations?.[0]?.text
-          : engine === 'OpenAI'
-            ? data.output
-                ?.flatMap((item: any) => item.content ?? [])
-                .filter((part: any) => part.type === 'output_text')
-                .map((part: any) => part.text)
+          : engine === 'Gemini'
+            ? data.candidates?.[0]?.content?.parts
+                ?.map((part: any) => part.text ?? '')
                 .join('')
-            : engine === 'Gemini'
-              ? data.candidates?.[0]?.content?.parts
-                  ?.map((part: any) => part.text ?? '')
-                  .join('')
-              : data.translatedText;
+            : data.translatedText;
     if (typeof translated !== 'string' || !translated.trim())
       throw new Error('翻译服务未返回有效译文');
     return { text: translated, error: false };
@@ -158,7 +312,6 @@ export async function translateAccount(
     return {
       text: '',
       error: true,
-      ...(engine === 'Google' ? { unavailable: true } : {}),
       message:
         error instanceof Error &&
         ['需要填写', '模型名称无效', '未返回有效'].some(s =>

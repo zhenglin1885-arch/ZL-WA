@@ -1,5 +1,6 @@
 import {
   groupPresetSelection,
+  type GroupPresetSlot,
   updateGroupPresets,
   validateGroupPresets,
 } from '../src/features/accountTools/groupPresets';
@@ -15,7 +16,7 @@ const row = (id: string, owner = alice, group = true): Recipient => ({
 });
 const save = (
   previous: unknown,
-  slot: 'A' | 'B',
+  slot: GroupPresetSlot,
   owner = alice,
   groups = ['10001@g.us'],
 ) => updateGroupPresets(previous, { slot, accounts: [{ ...owner, groups }] });
@@ -26,15 +27,46 @@ describe('per-account group selection presets', () => {
     const second = save(save(first, 'B', alice, ['10002@g.us']), 'A', bob, [
       '10003@g.us',
     ]);
-    expect(first.accounts).toEqual([{ ...alice, A: ['10001@g.us'], B: [] }]);
+    expect(first.accounts).toEqual([
+      { ...alice, A: ['10001@g.us'], B: [], C: [] },
+    ]);
     expect(second.accounts).toEqual([
-      { ...alice, A: ['10001@g.us'], B: ['10002@g.us'] },
-      { ...bob, A: ['10003@g.us'], B: [] },
+      { ...alice, A: ['10001@g.us'], B: ['10002@g.us'], C: [] },
+      { ...bob, A: ['10003@g.us'], B: [], C: [] },
     ]);
     expect(save(second, 'A', alice, []).accounts).toEqual([
-      { ...alice, A: [], B: ['10002@g.us'] },
-      { ...bob, A: ['10003@g.us'], B: [] },
+      { ...alice, A: [], B: ['10002@g.us'], C: [] },
+      { ...bob, A: ['10003@g.us'], B: [], C: [] },
     ]);
+  });
+  it('keeps old A/B records on upgrade and scopes C to its own account and groups', () => {
+    const old = { ...alice, A: ['10001@g.us'], B: ['10002@g.us'] };
+    const legacy = { version: 1, accounts: [old] };
+    expect(validateGroupPresets(legacy).accounts).toEqual([{ ...old, C: [] }]);
+    const state = save(
+      save(legacy, 'C', alice, ['10003@g.us', '10004@g.us']),
+      'C',
+      bob,
+    );
+    expect(
+      groupPresetSelection(
+        state,
+        'C',
+        [alice],
+        [
+          row('10003@g.us'),
+          row('10004@g.us', alice, false),
+          row('10001@g.us', bob),
+        ],
+      ),
+    ).toEqual({ selected: ['account-a:10003@g.us'], saved: 2, missing: 1 });
+    const cleared = save(state, 'C', alice, []);
+    expect(cleared.accounts).toEqual([
+      { ...old, C: [] },
+      { ...bob, A: [], B: [], C: ['10001@g.us'] },
+    ]);
+    expect(save(cleared, 'C', bob, [])).toEqual(validateGroupPresets(legacy));
+    expect(old).not.toHaveProperty('C');
   });
   it('restores only freshly available groups for selected accounts, counts unavailable ones, and never restores private chats', () => {
     const state = save(
@@ -84,11 +116,11 @@ describe('per-account group selection presets', () => {
     );
     expect(state.accounts[0].A).toEqual(['10001@g.us']);
     expect(save(state, 'A', alice, []).accounts).toEqual([
-      { ...bob, A: [], B: ['10001@g.us'] },
+      { ...bob, A: [], B: ['10001@g.us'], C: [] },
     ]);
   });
   it.each([
-    { slot: 'C', accounts: [{ ...alice, groups: [] }] },
+    { slot: 'D', accounts: [{ ...alice, groups: [] }] },
     { slot: 'A', accounts: [] },
     { slot: 'A', accounts: [{ ...alice, groups: ['12345@c.us'] }] },
     {
@@ -127,6 +159,7 @@ describe('per-account group selection presets', () => {
       null,
       {},
       { version: 2, accounts: [] },
+      { version: 1, accounts: [{ ...alice, A: [], B: [], C: null }] },
       { version: 1, accounts: [{ ...alice, A: [], B: ['bad'] }] },
     ])
       expect(() => validateGroupPresets(invalid)).toThrow();

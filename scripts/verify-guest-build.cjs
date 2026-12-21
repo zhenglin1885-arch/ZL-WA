@@ -182,7 +182,24 @@ const {
   };
   const sent = await call(advanced.sendBulkMessage, [
     'synthetic@g.us',
-    { type: 'text', text: 'fixture', typingSeconds: 0, mentionAll: false },
+    {
+      type: 'text',
+      text: 'fixture',
+      targets: [
+        {
+          id: 'synthetic@g.us',
+          accountId: 'fixture',
+          ownerId: '8613800000001@c.us',
+          name: 'Synthetic group',
+          group: true,
+        },
+      ],
+      intervalMin: 1,
+      intervalMax: 1,
+      typingSeconds: 0,
+      mentionAll: false,
+      failure: 'stop',
+    },
   ]);
   assert.equal(sent.messageId, 'synthetic-message');
   assert.equal(sent.confirmed, true);

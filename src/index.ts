@@ -373,6 +373,7 @@ const createWindow = () => {
       nodeIntegration: true,
       contextIsolation: false,
       webviewTag: true,
+      backgroundThrottling: false,
     },
     ...(isLinux ? linuxMainWindowConf : {}),
   });
@@ -464,6 +465,12 @@ const createWindow = () => {
   app.on('web-contents-created', (_e, contents) => {
     if (contents.getType() === 'webview') {
       enableWebContents(contents);
+      // Hidden accounts must keep WhatsApp's socket heartbeat alive.
+      try {
+        contents.setBackgroundThrottling(false);
+      } catch {
+        /* Older runtimes without the API keep the command-line switches. */
+      }
 
       // Set permission handlers on service webview sessions.
       // setPermissionRequestHandler allows safe permissions and denies unknown ones.
@@ -829,7 +836,22 @@ if (argv['auth-negotiate-delegate-whitelist']) {
 }
 
 // Apply workaround for https://github.com/electron/electron/pull/26432
-app.commandLine.appendSwitch('disable-features', 'CrossOriginOpenerPolicy');
+// Multi-account stability: background WhatsApp webviews must keep their
+// WebSocket heartbeat timers running. Chromium otherwise throttles hidden
+// pages (IntensiveWakeUpThrottling: one wake-up per minute after 5 minutes),
+// which makes the server close the socket and the account "randomly" drops.
+// All disable-features values must be passed in one switch: the last wins.
+app.commandLine.appendSwitch(
+  'disable-features',
+  [
+    'CrossOriginOpenerPolicy',
+    'IntensiveWakeUpThrottling',
+    'CalculateNativeWinOcclusion',
+  ].join(','),
+);
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.

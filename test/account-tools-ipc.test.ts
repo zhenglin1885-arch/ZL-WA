@@ -80,6 +80,16 @@ describe('privileged account tools IPC', () => {
         .fn()
         .mockResolvedValue({ text: 'translated', error: false }),
     }));
+    // The Microsoft backup has its own tests; by default it is unavailable so
+    // these cases exercise the final MyMemory backup.
+    jest.doMock('../src/electron/edgeTranslation', () => ({
+      translateEdge: jest.fn().mockResolvedValue({
+        text: '',
+        error: true,
+        provider: 'Microsoft',
+        message: 'unavailable',
+      }),
+    }));
     const init = require('../src/electron/ipc-api/accountTools').default;
     init({ mainWindow });
   });
@@ -111,7 +121,7 @@ describe('privileged account tools IPC', () => {
     expect(handlers['group-tools-load'](event).intervals.speech).toBe(4);
   });
 
-  it('persists mode-isolated per-owner A/B group presets and rejects guest frames and invalid patches', () => {
+  it('persists mode-isolated per-owner A/B/C group presets and rejects guest frames and invalid patches', () => {
     const owner = { accountId: 'account-a', ownerId: '111111@c.us' };
     const update = (slot: string, groups: string[]) => ({
       slot,
@@ -130,6 +140,8 @@ describe('privileged account tools IPC', () => {
     ).toThrow('禁止访问');
     invoke('group-presets', 'bulk', update('A', ['10001@g.us']));
     invoke('group-presets', 'bulk', update('B', ['10002@g.us']));
+    invoke('group-presets', 'bulk', update('C', ['10004@g.us']));
+    invoke('group-presets', 'reply', update('C', ['10005@g.us']));
     const path = join(root, 'account-tools.json');
     const before = readFileSync(path, 'utf8');
     expect(() =>
@@ -140,6 +152,7 @@ describe('privileged account tools IPC', () => {
       ...owner,
       A: ['10001@g.us'],
       B: ['10002@g.us'],
+      C: ['10004@g.us'],
     });
     invoke('group-presets', 'reply', update('A', ['10003@g.us']));
     expect(invoke('group-presets', 'reply').accounts[0].A).toEqual([
@@ -153,6 +166,14 @@ describe('privileged account tools IPC', () => {
     require('../src/electron/ipc-api/accountTools').default({ mainWindow });
     expect(invoke('group-presets', 'bulk').accounts[0].A).toEqual([
       '10001@g.us',
+    ]);
+    expect(invoke('group-presets', 'bulk').accounts[0].C).toEqual([
+      '10004@g.us',
+    ]);
+    invoke('group-presets', 'bulk', update('C', []));
+    expect(invoke('group-presets', 'bulk').accounts[0].C).toEqual([]);
+    expect(invoke('group-presets', 'reply').accounts[0].C).toEqual([
+      '10005@g.us',
     ]);
     invoke('group-presets', 'bulk', update('A', []));
     expect(invoke('group-presets', 'bulk').accounts[0].B).toEqual([
@@ -721,6 +742,40 @@ describe('privileged account tools IPC', () => {
     expect(
       readFileSync(join(root, 'translation-cache.json'), 'utf8'),
     ).not.toContain('expiresAt');
+  });
+  it('uses the Microsoft backup before MyMemory when Google is limited', async () => {
+    const config = defaultTools();
+    config.translation.incoming = true;
+    await invoke('save', 'account-1', config);
+    require('../src/electron/accountTranslation').translateAccount.mockResolvedValue(
+      { text: '', error: true, rateLimited: true },
+    );
+    const edge = require('../src/electron/edgeTranslation').translateEdge;
+    edge.mockResolvedValueOnce({
+      text: '微软译文',
+      error: false,
+      provider: 'Microsoft',
+    });
+    expect(
+      await invoke('translate', 'account-1', 'Hello there', 'incoming'),
+    ).toMatchObject({ text: '微软译文', error: false, provider: 'Microsoft' });
+    expect(edge).toHaveBeenCalledTimes(1);
+    edge.mockResolvedValueOnce({
+      text: '测试',
+      error: false,
+      provider: 'Microsoft',
+    });
+    expect(
+      await invoke('test-translation', 'account-1', 'incoming'),
+    ).toMatchObject({
+      text: '测试',
+      error: false,
+      provider: 'Microsoft',
+    });
+    expect(edge).toHaveBeenCalledTimes(2);
+    expect(
+      sessions.get('persist:service-account-1').fetch,
+    ).not.toHaveBeenCalled();
   });
   it('rechecks disabled translation settings before a queued MyMemory fallback can run', async () => {
     jest.useFakeTimers();
@@ -1441,7 +1496,7 @@ describe('privileged account tools IPC', () => {
     const cleared = await invoke('save', 'account-1', preserved);
     expect(cleared.providers.OpenAI.hasApiKey).toBe(false);
   });
-  it.each(['OpenAI', 'Gemini'] as const)(
+  it.each(['OpenAI', 'Gemini', 'Google'] as const)(
     'uses the user-supplied %s key only in privileged provider requests',
     async engine => {
       const c = defaultTools();

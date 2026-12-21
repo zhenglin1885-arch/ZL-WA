@@ -18,6 +18,7 @@ import {
 } from '../../features/accountTools/config';
 import { translateAccount } from '../accountTranslation';
 import { translateMyMemory, myMemorySource } from '../myMemoryTranslation';
+import { translateEdge } from '../edgeTranslation';
 import { createSocksBridge } from '../socksProxy';
 import { probeProxyDocument } from '../proxyProbe';
 import { accountTransport } from '../accountTransport';
@@ -73,6 +74,20 @@ const encrypt = (value: string) => {
     throw new Error('系统安全存储不可用，不能保存密钥或代理密码');
   return safeStorage.encryptString(value).toString('base64');
 };
+async function translateBackup(
+  transport: ReturnType<typeof accountTransport>,
+  text: string,
+  target: string,
+  source: string,
+  scope: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const edge = await translateEdge(transport, text, target, source, scope);
+  signal?.throwIfAborted();
+  if (!edge.error) return edge;
+  return translateMyMemory(transport, text, target, source);
+}
 export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
   initBulkMedia(mainWindow);
   const path = join(app.getPath('userData'), 'account-tools.json');
@@ -787,11 +802,13 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
           direction === 'incoming' ? t.receiveTarget : t.sendTarget;
         const source = direction === 'incoming' ? t.receiveSource : t.source;
         const result = useFallback
-          ? await translateMyMemory(
+          ? await translateBackup(
               transport,
               text,
               target,
               sourceHint || source,
+              `${id}:${TranslationCache.key([config.proxy])}`,
+              signal,
             )
           : await translateAccount(
               transport,
@@ -838,16 +855,23 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
       await (prepared.has(id) ? prepared.get(id) : apply(id, config));
       const s = session.fromPartition(`persist:service-${id}`);
       const started = Date.now();
+      const sample = 'Hello, this is a translation connection test.';
+      const target = direction === 'incoming' ? t.receiveTarget : t.sendTarget;
+      const transport = (signal: AbortSignal) =>
+        accountTransport(
+          s,
+          config.proxy,
+          () => decrypt(config.encryptedPassword),
+          signal,
+        );
       const result = await translations.enqueue(
         id,
         true,
-        () =>
+        signal =>
           translateAccount(
-            accountTransport(s, config.proxy, () =>
-              decrypt(config.encryptedPassword),
-            ),
-            'Hello, this is a translation connection test.',
-            direction === 'incoming' ? t.receiveTarget : t.sendTarget,
+            transport(signal),
+            sample,
+            target,
             engine,
             'en',
             decrypt(config.encryptedKeys?.[engine]),
@@ -855,14 +879,14 @@ export default ({ mainWindow }: { mainWindow: BrowserWindow }) => {
           ),
         engine === 'Google',
         engine === 'Google'
-          ? () =>
-              translateMyMemory(
-                accountTransport(s, config.proxy, () =>
-                  decrypt(config.encryptedPassword),
-                ),
-                'Hello, this is a translation connection test.',
-                direction === 'incoming' ? t.receiveTarget : t.sendTarget,
+          ? signal =>
+              translateBackup(
+                transport(signal),
+                sample,
+                target,
                 'en',
+                `${id}:${TranslationCache.key([config.proxy])}`,
+                signal,
               )
           : undefined,
       );

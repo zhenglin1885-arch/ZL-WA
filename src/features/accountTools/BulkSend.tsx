@@ -22,6 +22,7 @@ import { validateBulkSpec } from './BulkQueue';
 import { bottomUpGroupRecipients } from './bulkRecipientOrder';
 import {
   groupPresetSelection,
+  groupPresetSlots,
   type GroupPresetSlot,
   type GroupPresetOwner,
 } from './groupPresets';
@@ -814,7 +815,7 @@ const BulkSend = observer(
                     role="group"
                     aria-label="群组方案"
                   >
-                    {(['A', 'B'] as const).map(slot => (
+                    {groupPresetSlots.map(slot => (
                       <button
                         type="button"
                         key={slot}

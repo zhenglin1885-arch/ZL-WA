@@ -674,3 +674,75 @@ it('observes only public registration stages, binds once after initialization an
   }
   expect(emitter.listenerCount('event')).toBe(1);
 });
+
+describe('soft reconnect watchdog', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  it('asks WhatsApp to reconnect a logged-in account stuck offline, with backoff, and never during pairing', () => {
+    const f = fixture();
+    const observe = f.context.setInterval.mock.calls[0][0] as () => void;
+    // Pairing/unlinked accounts are never touched.
+    f.bus.socketState = 'TIMEOUT';
+    jest.advanceTimersByTime(60_000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).not.toHaveBeenCalled();
+    f.setChat(true);
+    f.bus.socketState = 'CONNECTED';
+    observe();
+    f.bus.socketState = 'TIMEOUT';
+    observe();
+    jest.advanceTimersByTime(14_000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).toHaveBeenCalledTimes(1);
+    // Backoff: the next attempt waits 30 s.
+    jest.advanceTimersByTime(29_000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).toHaveBeenCalledTimes(2);
+    // Recovery resets the watchdog; conflict (opened elsewhere) is left alone.
+    f.bus.socketState = 'CONNECTED';
+    observe();
+    f.bus.socketState = 'CONFLICT';
+    jest.advanceTimersByTime(120_000);
+    observe();
+    expect(f.bus.triggerReconnectSocket).toHaveBeenCalledTimes(2);
+    expect(f.bus.triggerLogout).not.toHaveBeenCalled();
+    f.dispose();
+  });
+  it.each(['CONFLICT', 'PAIRING', 'UNPAIRED', 'CONNECTED'])(
+    'cancels a pending online reconnect when the socket changes to %s',
+    socket => {
+      const f = fixture();
+      const observe = f.context.setInterval.mock.calls[0][0] as () => void;
+      f.setChat(true);
+      f.bus.socketState = 'CONNECTED';
+      observe();
+      f.bus.socketState = 'TIMEOUT';
+      f.events.get('online')?.();
+      f.bus.socketState = socket;
+      jest.advanceTimersByTime(1500);
+      expect(f.bus.triggerReconnectSocket).not.toHaveBeenCalled();
+      f.dispose();
+    },
+  );
+  it('reconnects promptly when the operating system reports the network is back', () => {
+    const f = fixture();
+    const observe = f.context.setInterval.mock.calls[0][0] as () => void;
+    f.setChat(true);
+    f.bus.socketState = 'CONNECTED';
+    observe();
+    f.bus.socketState = 'OPENING';
+    f.events.get('online')?.();
+    f.events.get('online')?.();
+    jest.advanceTimersByTime(1500);
+    f.events.get('online')?.();
+    jest.advanceTimersByTime(1500);
+    expect(f.bus.triggerReconnectSocket).toHaveBeenCalledTimes(1);
+    f.dispose();
+  });
+});

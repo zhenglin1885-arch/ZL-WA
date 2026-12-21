@@ -24,7 +24,7 @@
   background: $zl-surface;
   color: $zl-text;
   border-right: $zl-size-1 solid $zl-line;
-  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-family: $zl-font;
   font-size: $zl-size-14;
   button {
     font: inherit;
@@ -523,7 +523,7 @@
 // Shared rounded numerals for account and group unread totals.
 .account-card__unread,
 .account-group__toggle .account-group__unread {
-  font-family: 'ZL Unread Rounded', 'Segoe UI', sans-serif;
+  font-family: $zl-font-rounded;
 }
 
 body:not(.theme__dark) .account-sidebar {
@@ -967,10 +967,7 @@ body:not(.theme__dark) .conversation-sidebar {
     background: $zl-card;
     color: $zl-text;
     box-shadow: $zl-shadow-popup;
-    font:
-      $zl-size-14 'Segoe UI',
-      'Microsoft YaHei',
-      sans-serif;
+    font: $zl-size-14 $zl-font;
   }
   label {
     display: block;
@@ -1176,4 +1173,369 @@ body.theme__dark {
 
 .account-group__count {
   font-weight: 400;
+}
+
+// ---------------------------------------------------------------------------
+// iOS-native polish layer. Colours/geometry pinned by scripts/verify-*-ui.mjs
+// are preserved (card radius 16px, 22px red unread badge, sidebar widths, the
+// user-selected light sidebar colour and the dark conversation highlight).
+// Only fixed chrome uses backdrop-filter; list rows get layout containment and
+// colour-only transitions so long account lists stay cheap to repaint.
+// ---------------------------------------------------------------------------
+.account-sidebar {
+  font-family: $zl-font;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  @include zl-reduced-motion;
+  button {
+    transition: $zl-transition;
+  }
+  button:focus-visible {
+    outline: $zl-size-2 solid $zl-accent;
+    outline-offset: $zl-size-1;
+  }
+  &__new-group {
+    border-radius: $zl-radius-md;
+    box-shadow: none;
+    font-weight: 600;
+    letter-spacing: 0;
+    &:active:not(:disabled) {
+      opacity: 0.8;
+    }
+  }
+  &__collapse {
+    border: 0 !important;
+    border-radius: 50%;
+    background: $zl-fill !important;
+    color: $zl-text-2;
+    &:hover {
+      background: var(--zl-fill-2) !important;
+    }
+  }
+  &__notice {
+    border-radius: $zl-radius-md;
+    color: $zl-text-2;
+  }
+  &__footer {
+    border-top-color: $zl-separator;
+    button {
+      border-radius: $zl-radius-control;
+      font-weight: 500;
+      &:hover {
+        color: $zl-text;
+        background: $zl-hover;
+      }
+      &:active {
+        background: var(--zl-pressed);
+      }
+    }
+  }
+  &__aggregate {
+    border-radius: $zl-radius-control;
+    font-weight: 500 !important;
+    &:hover {
+      background: $zl-hover;
+    }
+  }
+  &__brand {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+}
+// Section header of an iOS grouped list.
+.account-group {
+  &__toggle {
+    font-size: $zl-size-13;
+    letter-spacing: 0;
+  }
+  &__count {
+    font-variant-numeric: tabular-nums;
+  }
+  &__add {
+    border-radius: $zl-radius-control;
+    font-weight: 500 !important;
+  }
+  &__more {
+    border-radius: 50%;
+  }
+}
+// WhatsApp-like chat rows rendered as iOS inset-grouped cells.
+.account-card {
+  contain: layout style;
+  transition:
+    background-color $zl-duration $zl-ease,
+    color $zl-duration $zl-ease;
+  &__portrait img,
+  &__portrait .account-card__initial {
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  }
+  &__initial {
+    background: linear-gradient(180deg, $zl-avatar-start, $zl-avatar-end);
+    color: $zl-white;
+    font-weight: 600;
+  }
+  &__name {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  &__phone {
+    font-variant-numeric: tabular-nums;
+  }
+  &__more,
+  &__sleep {
+    transition: $zl-transition;
+  }
+  &__more {
+    border-radius: 50%;
+  }
+  &__sleep.is-sleeping {
+    background: rgba(255, 159, 10, 0.16);
+    color: #ff9f0a !important;
+  }
+}
+.account-status {
+  transition: background-color $zl-duration $zl-ease;
+}
+
+body.theme__dark {
+  .account-sidebar {
+    border-right-color: $zl-separator;
+  }
+  .account-group__toggle {
+    color: var(--zl-text-2) !important;
+  }
+  .account-group__add {
+    background: $zl-fill !important;
+    color: $zl-accent !important;
+    &:hover {
+      background: var(--zl-fill-2) !important;
+    }
+  }
+  // Plain rows (like the WhatsApp chat list) with a tinted selection.
+  .account-card {
+    background: transparent;
+    &:hover {
+      background: $zl-hover;
+    }
+    &.is-active,
+    &.is-active:hover {
+      background: var(--zl-selected);
+      box-shadow: none;
+    }
+  }
+  .account-status {
+    box-shadow: 0 0 0 2.5px var(--zl-surface);
+  }
+  .account-card__sleep:hover:not(.is-sleeping),
+  .account-card__more:hover,
+  .account-group__more:hover {
+    background: $zl-fill;
+    color: $zl-text !important;
+  }
+  .account-sidebar__footer button:hover {
+    color: $zl-text;
+  }
+}
+body:not(.theme__dark) .account-sidebar {
+  .account-card {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .account-card:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .account-sidebar__collapse {
+    border-radius: 50%;
+  }
+  .account-sidebar__footer button:hover {
+    color: var(--zl-light-theme-text, $zl-white);
+  }
+}
+
+// Popovers and context menus: translucent iOS material.
+.account-context-menu .MuiPaper-root {
+  @include zl-material-bar;
+  border: 0;
+  border-radius: $zl-radius-md;
+  box-shadow: $zl-shadow-popup;
+  font-family: $zl-font;
+  .MuiList-root {
+    padding: $zl-size-4;
+  }
+  .MuiMenuItem-root {
+    font-family: $zl-font;
+    border-radius: $zl-radius-sm;
+    min-height: $zl-size-36;
+    transition: background-color $zl-duration $zl-ease;
+    &:hover,
+    &.Mui-focusVisible {
+      background: $zl-hover;
+    }
+  }
+  .MuiDivider-root {
+    border-color: $zl-separator;
+    margin: $zl-size-4 0;
+  }
+}
+body:not(.theme__dark) {
+  .account-context-menu .MuiPaper-root {
+    background: rgba(255, 255, 255, 0.82);
+    color: $zl-light-text;
+  }
+  .account-context-menu .MuiMenuItem-root:hover,
+  .account-context-menu .MuiMenuItem-root.Mui-focusVisible {
+    background: rgba(0, 0, 0, 0.05);
+  }
+}
+.account-dialog,
+.account-remark-dialog,
+.account-group-create-popover,
+.conversation-popup {
+  font-family: $zl-font;
+  .MuiTypography-root,
+  .MuiButton-root,
+  .MuiInputBase-root,
+  .MuiFormLabel-root,
+  .MuiFormHelperText-root,
+  .MuiDialogTitle-root {
+    font-family: $zl-font;
+  }
+  .MuiDialogTitle-root {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .MuiButton-root {
+    border-radius: $zl-radius-control;
+    text-transform: none;
+    font-weight: 600;
+    box-shadow: none;
+  }
+  .MuiBackdrop-root {
+    background: rgba(0, 0, 0, 0.32);
+  }
+}
+.conversation-popup {
+  .MuiPopover-paper {
+    border: 0;
+  }
+  input,
+  select {
+    background: $zl-fill;
+    border-color: transparent;
+    transition: $zl-transition;
+    &:focus {
+      outline: none;
+      border-color: $zl-accent;
+      box-shadow: $zl-shadow-focus;
+    }
+  }
+  &__actions button {
+    border-radius: $zl-radius-control;
+    border-color: transparent;
+    background: $zl-fill;
+    font-weight: 600;
+    &:last-child {
+      color: $zl-white;
+    }
+  }
+}
+body:not(.theme__dark) .conversation-popup {
+  input,
+  select {
+    background: rgba(118, 118, 128, 0.12);
+    border-color: transparent;
+  }
+  &__actions button:not(:last-child) {
+    background: rgba(118, 118, 128, 0.12);
+    color: $zl-light-text;
+  }
+}
+
+// Aggregate conversation list (virtualised, absolutely positioned rows).
+.conversation-sidebar {
+  .conversation-search {
+    height: $zl-size-36;
+    border: 0;
+    background: $zl-fill;
+    padding: 0 $zl-size-12;
+    transition: $zl-transition;
+    &:focus {
+      outline: none;
+      box-shadow: $zl-shadow-focus;
+    }
+    &::placeholder {
+      color: $zl-text-3;
+    }
+  }
+  .conversation-filters {
+    @include zl-segmented;
+    display: flex;
+    width: 100%;
+    box-sizing: border-box;
+    button {
+      flex: 1 1 auto;
+      padding: $zl-size-4 $zl-size-8;
+    }
+  }
+  .conversation-accounts select {
+    border: 0;
+    background: $zl-fill;
+    border-radius: $zl-radius-control;
+  }
+  .conversation-row {
+    contain: layout style;
+    transition: background-color $zl-duration $zl-ease;
+    .conversation-row__avatar {
+      background: linear-gradient(180deg, $zl-avatar-start, $zl-avatar-end);
+    }
+  }
+  .conversation-row__name {
+    font-weight: 600;
+  }
+  .conversation-row__title time {
+    font-variant-numeric: tabular-nums;
+  }
+  .conversation-toolbar {
+    border-top-color: $zl-separator;
+    button {
+      border-color: transparent;
+      background: $zl-fill;
+      border-radius: $zl-radius-control;
+      padding: $zl-size-4 $zl-size-8;
+    }
+  }
+}
+body.theme__dark .conversation-sidebar {
+  .conversation-row:hover,
+  .conversation-row.is-opening {
+    background: $zl-hover;
+  }
+}
+body:not(.theme__dark) .conversation-sidebar {
+  .conversation-search,
+  .conversation-accounts select {
+    background: rgba(0, 0, 0, 0.12);
+    color: inherit;
+    &::placeholder {
+      color: inherit;
+      opacity: 0.7;
+    }
+  }
+  .conversation-filters {
+    background: rgba(0, 0, 0, 0.12) !important;
+    button {
+      color: inherit !important;
+    }
+    button[aria-pressed='true'] {
+      background: rgba(255, 255, 255, 0.92) !important;
+      color: $zl-light-text !important;
+    }
+  }
+  .conversation-toolbar button {
+    background: rgba(0, 0, 0, 0.12);
+  }
+}
+.account-sidebar,
+.account-context-menu,
+.conversation-popup {
+  @include zl-scrollbar;
 }
