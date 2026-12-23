@@ -273,6 +273,7 @@ export default function BulkHistory({
                         className="bulk-history__text"
                         title={r.editedText || r.text}
                       >
+                        {r.spec?.type === 'gif' && '[GIF] '}
                         {r.editedText || r.text}
                       </div>
                       {r.editStarted && (
@@ -467,6 +468,7 @@ export default function BulkHistory({
                                     'text',
                                     'caption',
                                     'video',
+                                    'gif',
                                     'document',
                                   ].includes(r.spec.type)) ||
                                 !hasActionTargets(r)

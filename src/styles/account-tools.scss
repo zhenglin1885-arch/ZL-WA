@@ -2401,6 +2401,12 @@ body .bulk-dialog.zl-dialog {
   body .bulk-dialog.zl-dialog .bulk-columns {
     grid-template-columns: 240px minmax(240px, 1fr) 440px;
   }
+  // Keep the eight bulk options on one row without changing the reply tabs.
+  body .bulk-dialog.zl-dialog .bulk-message-types:has(> button:nth-child(8)) {
+    button {
+      padding-inline: 8px !important;
+    }
+  }
 }
 @media (max-width: 1000px) {
   body .bulk-dialog.zl-dialog .bulk-columns {

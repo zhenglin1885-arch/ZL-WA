@@ -165,6 +165,13 @@ const {
     chat: {
       get: () => ({}),
       sendTextMessage: async () => ({ id: 'synthetic-message', ack: 1 }),
+      sendFileMessage: async (chatId, data, options) => {
+        assert.equal(chatId, 'synthetic@g.us');
+        assert.equal(data, 'data:video/mp4;base64,AA==');
+        assert.equal(options.type, 'video');
+        assert.equal(options.isGif, true);
+        return { id: 'synthetic-gif', ack: 1 };
+      },
       getMessageById: async () => ({
         id: {
           _serialized: 'synthetic-message',
@@ -180,29 +187,40 @@ const {
     },
     contact: { list: async () => [] },
   };
+  const bulkSpec = {
+    targets: [
+      {
+        id: 'synthetic@g.us',
+        accountId: 'fixture',
+        ownerId: '8613800000001@c.us',
+        name: 'Synthetic group',
+        group: true,
+      },
+    ],
+    intervalMin: 1,
+    intervalMax: 1,
+    typingSeconds: 0,
+    mentionAll: false,
+    failure: 'stop',
+  };
   const sent = await call(advanced.sendBulkMessage, [
     'synthetic@g.us',
-    {
-      type: 'text',
-      text: 'fixture',
-      targets: [
-        {
-          id: 'synthetic@g.us',
-          accountId: 'fixture',
-          ownerId: '8613800000001@c.us',
-          name: 'Synthetic group',
-          group: true,
-        },
-      ],
-      intervalMin: 1,
-      intervalMax: 1,
-      typingSeconds: 0,
-      mentionAll: false,
-      failure: 'stop',
-    },
+    { ...bulkSpec, type: 'text', text: 'fixture' },
   ]);
   assert.equal(sent.messageId, 'synthetic-message');
   assert.equal(sent.confirmed, true);
+  const gif = await call(advanced.sendBulkMessage, [
+    'synthetic@g.us',
+    {
+      ...bulkSpec,
+      type: 'gif',
+      text: '',
+      media: { id: 'clip', name: 'clip.mp4', mime: 'video/mp4', size: 1 },
+    },
+    'data:video/mp4;base64,AA==',
+  ]);
+  assert.equal(gif.messageId, 'synthetic-gif');
+  assert.equal(gif.confirmed, true);
   await call(advanced.revokeBulkMessage, [
     'synthetic@g.us',
     'synthetic-message',

@@ -151,6 +151,7 @@ export type BulkMessageType =
   | 'image'
   | 'caption'
   | 'video'
+  | 'gif'
   | 'audio'
   | 'contact'
   | 'document';

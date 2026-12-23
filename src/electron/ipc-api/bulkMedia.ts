@@ -46,7 +46,7 @@ export default function initBulkMedia(mainWindow: BrowserWindow) {
     const extensions =
       type === 'image' || type === 'caption'
         ? ['jpg', 'jpeg', 'png', 'webp', 'gif']
-        : type === 'video'
+        : type === 'video' || type === 'gif'
           ? ['mp4', 'mov', 'webm']
           : type === 'audio'
             ? ['ogg', 'opus', 'mp3', 'm4a', 'wav']
@@ -55,7 +55,7 @@ export default function initBulkMedia(mainWindow: BrowserWindow) {
               : [];
     if (extensions.length === 0) throw new Error('无效附件类型');
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: '选择群发附件',
+      title: type === 'gif' ? '选择要作为 GIF 发送的短视频' : '选择群发附件',
       properties: ['openFile'],
       filters: [{ name: '支持的附件', extensions }],
     });

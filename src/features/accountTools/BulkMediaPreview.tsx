@@ -7,10 +7,13 @@ import type { BulkMedia, BulkMessageType } from './config';
 export default function BulkMediaPreview({
   media,
   type,
+  onGifReady,
 }: {
   media: BulkMedia;
   type: BulkMessageType;
+  onGifReady?: (id?: string) => void;
 }) {
+  const gif = type === 'gif';
   const [preview, setPreview] = useState<{
     id: string;
     url?: string;
@@ -26,7 +29,7 @@ export default function BulkMediaPreview({
     };
   }, [preview?.url]);
   const supported =
-    ['image', 'caption', 'video'].includes(type) &&
+    ['image', 'caption', 'video', 'gif'].includes(type) &&
     /^(?:image|video)\//.test(media.mime);
   useEffect(() => {
     let active = true;
@@ -42,15 +45,23 @@ export default function BulkMediaPreview({
         });
     return () => {
       active = false;
+      if (gif) onGifReady?.();
     };
-  }, [media, supported]);
+  }, [media, supported, gif, onGifReady]);
   if (!supported) return null;
   const current = preview?.id === media.id ? preview : undefined;
-  const fail = () => setPreview({ id: media.id, failed: true });
+  const fail = () => {
+    if (gif) onGifReady?.();
+    setPreview({ id: media.id, failed: true });
+  };
   return (
     <div className="bulk-media-preview" aria-label="附件预览">
       {current?.failed ? (
-        <p className="tools-muted">暂时无法预览此附件</p>
+        <p className="tools-muted">
+          {gif
+            ? '无法播放此短视频，请改选可播放的 MP4（H.264）文件。'
+            : '暂时无法预览此附件'}
+        </p>
       ) : current?.url ? (
         media.mime.startsWith('video/') ? (
           <video
@@ -59,7 +70,22 @@ export default function BulkMediaPreview({
             src={current.url}
             controls
             playsInline
-            preload="metadata"
+            autoPlay={gif}
+            muted={gif}
+            loop={gif}
+            preload={gif ? 'auto' : 'metadata'}
+            onLoadedData={event => {
+              if (!gif) return;
+              const node = event.currentTarget;
+              if (
+                node.videoWidth &&
+                node.videoHeight &&
+                Number.isFinite(node.duration) &&
+                node.duration > 0
+              )
+                onGifReady?.(media.id);
+              else fail();
+            }}
             onError={fail}
             aria-label={media.name}
           />

@@ -190,6 +190,18 @@ export async function sendBulkMessage(
 ): Promise<BulkSendOutcome> {
   if (globalThis.location.hostname !== 'web.whatsapp.com')
     throw new Error('当前会话不是 WhatsApp');
+  const gif = spec.type === 'gif';
+  if (
+    gif &&
+    (spec.reply ||
+      !spec.media ||
+      !['video/mp4', 'video/quicktime', 'video/webm'].includes(
+        spec.media.mime,
+      ) ||
+      !dataUrl?.startsWith(`data:${spec.media.mime};base64,`) ||
+      dataUrl.endsWith(','))
+  )
+    throw new Error('GIF 短视频附件无效，未发送');
   const assertTextAllowed = () => {
     if (
       (blockChinese || (window as any).__zlTranslation?.config?.blockChinese) &&
@@ -825,7 +837,9 @@ export async function sendBulkMessage(
       assertTextAllowed();
       result = await wpp.chat.sendFileMessage(chatId, dataUrl, {
         ...options,
-        type: spec.type === 'caption' ? 'image' : spec.type,
+        // WA-JS maps video + isGif to WhatsApp's native asGif preparation.
+        type: gif ? 'video' : spec.type === 'caption' ? 'image' : spec.type,
+        ...(gif ? { isGif: true } : {}),
         filename: spec.media?.name,
         mimetype: spec.media?.mime,
         caption: spec.type === 'image' ? undefined : content,
@@ -948,6 +962,7 @@ export async function reconcileBulkMessage(
       image: 'image',
       caption: 'image',
       video: 'video',
+      gif: 'video',
       audio: 'ptt',
       document: 'document',
       contact: 'vcard',
@@ -957,10 +972,16 @@ export async function reconcileBulkMessage(
       const t = Number(m.t);
       if (!owns(m) || m.type !== types[spec.type] || t < from - 2 || t > to + 2)
         return false;
+      // A video and a GIF can have identical names, sizes and captions.
+      if (m.type === 'video') {
+        const isGif = m.isGif ?? m.mediaData?.isGif ?? m.attributes?.isGif;
+        if ((isGif === true) !== (spec.type === 'gif')) return false;
+      }
       const content = String(m.caption || m.body || '');
       if (
         spec.type === 'text' ||
-        (['caption', 'video', 'document'].includes(spec.type) && spec.text)
+        (['caption', 'video', 'gif', 'document'].includes(spec.type) &&
+          spec.text)
       ) {
         return (
           content === spec.text ||

@@ -56,6 +56,31 @@ describe('privileged local bulk attachments', () => {
       handlers['account-tools-media-read'](event, '../../secret'),
     ).toThrow('无效');
   });
+  it.each([
+    ['MP4', 'video/mp4'],
+    ['mov', 'video/quicktime'],
+    ['webm', 'video/webm'],
+  ])(
+    'retains the original video MIME and bytes for GIF mode (%s)',
+    async (ext, mime) => {
+      const source = join(root, `clip.${ext}`);
+      writeFileSync(source, Buffer.from([1, 2, 3]));
+      open.mockResolvedValue({ canceled: false, filePaths: [source] });
+      const media = await handlers['account-tools-media-pick'](event, 'gif');
+      expect(media).toMatchObject({ name: `clip.${ext}`, mime, size: 3 });
+      expect(await handlers['account-tools-media-read'](event, media.id)).toBe(
+        `data:${mime};base64,AQID`,
+      );
+    },
+  );
+  it('rejects image input in the short video picker', async () => {
+    const source = join(root, 'picture.png');
+    writeFileSync(source, 'image');
+    open.mockResolvedValue({ canceled: false, filePaths: [source] });
+    await expect(
+      handlers['account-tools-media-pick'](event, 'gif'),
+    ).rejects.toThrow('类型');
+  });
   it('rejects wrong media types and denies guest/subframe access to file and library handlers', async () => {
     const source = join(root, 'script.exe');
     writeFileSync(source, 'binary');

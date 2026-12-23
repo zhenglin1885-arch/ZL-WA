@@ -41,6 +41,7 @@ export function normalizeBulkPreferences(value: unknown): BulkPreferences {
       'image',
       'caption',
       'video',
+      'gif',
       'audio',
       'contact',
       'document',
@@ -66,6 +67,7 @@ export function normalizeReplyPreferences(value: unknown): ReplyPreferences {
   const p = (value || {}) as Partial<ReplyPreferences>;
   return {
     ...normalizeBulkPreferences(value),
+    ...(p.type === 'gif' ? { type: 'text' as const } : {}),
     replyText:
       typeof p.replyText === 'string' ? p.replyText.slice(0, 20_000) : '',
     replyMatch: ['exact', 'contains', 'normalized'].includes(p.replyMatch || '')

@@ -26,6 +26,10 @@ const spec = (type: BulkSpec['type'] = 'text'): BulkSpec => ({
   contactName: 'Test card',
   contactPhone: '8613800000000',
 });
+const gifSpec = (): BulkSpec => ({
+  ...spec('gif'),
+  media: { id: 'media', name: 'clip.mp4', mime: 'video/mp4', size: 1 },
+});
 const ownMessage = (extra: any = {}) => ({
   id: {
     _serialized: 'own-id',
@@ -469,6 +473,74 @@ describe('advanced WhatsApp adapter with synthetic WPP, no real messages', () =>
           caption: type === 'image' ? undefined : 'hello',
         }),
       );
+      expect(wpp.chat.sendFileMessage.mock.calls[0][2]).not.toHaveProperty(
+        'isGif',
+      );
+    },
+  );
+  it('sends a native WhatsApp GIF with the original clip, caption and acknowledgement', async () => {
+    const url = 'data:video/mp4;base64,AA==';
+    await expect(sendBulkMessage('chat@g.us', gifSpec(), url)).resolves.toEqual(
+      {
+        messageId: 'own-message',
+        confirmed: true,
+      },
+    );
+    expect(wpp.chat.sendFileMessage).toHaveBeenCalledTimes(1);
+    expect(wpp.chat.sendFileMessage).toHaveBeenCalledWith(
+      'chat@g.us',
+      url,
+      expect.objectContaining({
+        type: 'video',
+        isGif: true,
+        filename: 'clip.mp4',
+        mimetype: 'video/mp4',
+        caption: 'hello',
+        waitForAck: true,
+      }),
+    );
+  });
+  it.each([undefined, 'data:video/mp4;base64,', 'data:image/gif;base64,AA=='])(
+    'blocks missing or mismatched GIF data before sending (%s)',
+    async url => {
+      await expect(
+        sendBulkMessage('chat@g.us', gifSpec(), url),
+      ).rejects.toThrow('GIF');
+      expect(wpp.chat.sendFileMessage).not.toHaveBeenCalled();
+    },
+  );
+  it('does not retry a rejected GIF as a regular video', async () => {
+    wpp.chat.sendFileMessage.mockRejectedValue(new Error('unsupported'));
+    await expect(
+      sendBulkMessage('chat@g.us', gifSpec(), 'data:video/mp4;base64,AA=='),
+    ).rejects.toThrow('unsupported');
+    expect(wpp.chat.sendFileMessage).toHaveBeenCalledTimes(1);
+    expect(wpp.chat.sendTextMessage).not.toHaveBeenCalled();
+  });
+  it.each(['gif', 'video'] as const)(
+    'distinguishes %s from identical media when recovering a missing message ID',
+    async type => {
+      wpp.chat.getMessages = jest.fn().mockResolvedValue(
+        ['gif', 'video'].map(kind =>
+          ownMessage({
+            type: 'video',
+            caption: 'hello',
+            isGif: kind === 'gif',
+            id: { ...ownMessage().id, _serialized: `${kind}-id` },
+          }),
+        ),
+      );
+      const now = new Date().toISOString();
+      await expect(
+        reconcileBulkMessage(
+          'chat@g.us',
+          undefined,
+          { ...gifSpec(), type },
+          now,
+          now,
+        ),
+      ).resolves.toEqual({ messageId: `${type}-id`, confirmed: true });
+      expect(wpp.chat.sendFileMessage).not.toHaveBeenCalled();
     },
   );
   it.each(['serialized', 'toString'] as const)(

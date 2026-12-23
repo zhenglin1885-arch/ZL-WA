@@ -2,6 +2,10 @@ import BulkQueue, {
   validateBulkSpec,
   type BulkAdapter,
 } from '../src/features/accountTools/BulkQueue';
+import {
+  normalizeBulkPreferences,
+  normalizeReplyPreferences,
+} from '../src/features/accountTools/bulkPreferences';
 import { bottomUpGroupRecipients } from '../src/features/accountTools/bulkRecipientOrder';
 import type { BulkSpec, SendRecord } from '../src/features/accountTools/config';
 
@@ -638,6 +642,40 @@ describe('persistent bulk queue without live WhatsApp', () => {
       spec().targets[0],
       'sent-one@g.us',
     );
+  });
+  it('keeps GIF mode only in bulk preferences and scheduled group jobs', async () => {
+    const media = {
+      id: 'media',
+      name: 'sample.mp4',
+      mime: 'video/mp4',
+      size: 12,
+    };
+    const job = spec({
+      type: 'gif',
+      media,
+      text: '',
+      targets: [spec().targets[0]],
+      scheduledAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(normalizeBulkPreferences(job).type).toBe('gif');
+    expect(normalizeReplyPreferences(job).type).toBe('text');
+    await queue.submit(job);
+    expect(queue.records[0].spec).toMatchObject({
+      type: 'gif',
+      text: '',
+      media,
+    });
+    expect(adapter.send).not.toHaveBeenCalled();
+    expect(() =>
+      validateBulkSpec({ ...job, media: { ...media, mime: 'image/gif' } }),
+    ).toThrow('短视频');
+    expect(() =>
+      validateBulkSpec({
+        ...job,
+        targets: [{ ...job.targets[0], ownerId: '111111@c.us' }],
+        reply: { text: 'reply', match: 'exact' },
+      }),
+    ).toThrow('仅支持群发');
   });
   it('rejects invalid content, intervals, missing media, invalid cards and duplicate targets', () => {
     for (const item of [

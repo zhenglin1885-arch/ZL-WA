@@ -47,6 +47,15 @@ export function validateBulkSpec(spec: BulkSpec) {
   if (spec.text.length > 12_000) throw new Error('文字不可超过 12000 字符');
   if (!['text', 'contact'].includes(spec.type) && !spec.media)
     throw new Error('请选择附件');
+  if (spec.type === 'gif') {
+    if (spec.reply) throw new Error('GIF 仅支持群发');
+    if (
+      !['video/mp4', 'video/quicktime', 'video/webm'].includes(
+        spec.media?.mime ?? '',
+      )
+    )
+      throw new Error('请选择 MP4、MOV 或 WebM 短视频');
+  }
   if (spec.type === 'caption' && !spec.text.trim())
     throw new Error('请输入图片说明文字');
   if (
@@ -67,7 +76,9 @@ export function validateBulkSpec(spec: BulkSpec) {
     throw new Error('间隔应为 0.5–3600 秒，输入状态应为 0–30 秒');
   if (
     spec.mentionAll &&
-    !['text', 'image', 'caption', 'video', 'document'].includes(spec.type)
+    !['text', 'image', 'caption', 'video', 'gif', 'document'].includes(
+      spec.type,
+    )
   )
     throw new Error('当前消息类型不支持 @所有人，请选择文本或含说明的附件');
   if (
@@ -575,7 +586,7 @@ export default class BulkQueue {
       !record?.deliveries?.length ||
       !this.adapter.edit ||
       (record.spec &&
-        !['text', 'image', 'caption', 'video', 'document'].includes(
+        !['text', 'image', 'caption', 'video', 'gif', 'document'].includes(
           record.spec.type,
         ))
     )

@@ -44,6 +44,7 @@ const messageTypes: [BulkMessageType, string][] = [
   ['audio', '语音'],
   ['contact', '名片'],
   ['document', '文件'],
+  ['gif', 'GIF'],
 ];
 const EMPTY_RECIPIENTS: Recipient[] = [];
 const BulkSend = observer(
@@ -90,6 +91,8 @@ const BulkSend = observer(
     const [text, setText] = useState('');
     const [type, setType] = useState<BulkMessageType>('text');
     const [media, setMedia] = useState<BulkMedia>();
+    const [readyGifId, setReadyGifId] = useState<string>();
+    const gifPending = type === 'gif' && (!media || media.id !== readyGifId);
     const [contactName, setContactName] = useState('');
     const [contactPhone, setContactPhone] = useState('');
     const [scheduled, setScheduled] = useState(false);
@@ -120,7 +123,10 @@ const BulkSend = observer(
         .invoke(preferencesChannel)
         .then(value => {
           if (!mounted) return;
-          const prefs = normalizeBulkPreferences(value);
+          const reply = replyMode
+            ? normalizeReplyPreferences(value)
+            : undefined;
+          const prefs = reply ?? normalizeBulkPreferences(value);
           setType(prefs.type);
           setScheduled(prefs.scheduled);
           setRandomInterval(prefs.randomInterval);
@@ -130,8 +136,7 @@ const BulkSend = observer(
           setMentionAll(prefs.mentionAll);
           setFailure(prefs.failure);
           setKind(prefs.kind);
-          if (replyMode) {
-            const reply = normalizeReplyPreferences(value);
+          if (reply) {
             setReplyText(reply.replyText);
             setReplyMatch(reply.replyMatch);
           }
@@ -936,22 +941,24 @@ const BulkSend = observer(
                 )}
                 <h4>{replyMode ? '回复内容' : '消息内容'}</h4>
                 <div className="bulk-type-tabs bulk-message-types zl-segmented">
-                  {messageTypes.map(([value, label]) => (
-                    <button
-                      title={disabled ? '正在读取或提交，请稍候' : undefined}
-                      type="button"
-                      key={value}
-                      aria-pressed={type === value}
-                      onClick={() => {
-                        setType(value);
-                        setMedia(undefined);
-                        if (['image', 'audio', 'contact'].includes(value))
-                          setMentionAll(false);
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  {messageTypes
+                    .filter(([value]) => !replyMode || value !== 'gif')
+                    .map(([value, label]) => (
+                      <button
+                        title={disabled ? '正在读取或提交，请稍候' : undefined}
+                        type="button"
+                        key={value}
+                        aria-pressed={type === value}
+                        onClick={() => {
+                          setType(value);
+                          setMedia(undefined);
+                          if (['image', 'audio', 'contact'].includes(value))
+                            setMentionAll(false);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
                 </div>
                 {!['text', 'contact'].includes(type) && (
                   <div className="bulk-media">
@@ -959,10 +966,27 @@ const BulkSend = observer(
                       className="zl-btn zl-upload"
                       onClick={() => void pickMedia()}
                     >
-                      选择{messageTypes.find(([value]) => value === type)?.[1]}{' '}
+                      选择
+                      {type === 'gif'
+                        ? '短视频'
+                        : messageTypes.find(
+                            ([value]) => value === type,
+                          )?.[1]}{' '}
                       · 单个文件最大 50 MB
                     </Button>
-                    {media && <BulkMediaPreview media={media} type={type} />}
+                    {type === 'gif' && (
+                      <p className="tools-muted">
+                        按 WhatsApp GIF 模式发送，预览静音循环。支持
+                        MP4、MOV、WebM，建议使用 6 秒以内的 MP4 短视频。
+                      </p>
+                    )}
+                    {media && (
+                      <BulkMediaPreview
+                        media={media}
+                        type={type}
+                        onGifReady={setReadyGifId}
+                      />
+                    )}
                     {media ? (
                       <p>
                         {media.name}
@@ -978,9 +1002,11 @@ const BulkSend = observer(
                         </Button>
                       </p>
                     ) : (
-                      <p className="tools-muted">
-                        暂无附件，单个文件最大 50 MB
-                      </p>
+                      type !== 'gif' && (
+                        <p className="tools-muted">
+                          暂无附件，单个文件最大 50 MB
+                        </p>
+                      )
                     )}
                   </div>
                 )}
@@ -1167,7 +1193,12 @@ const BulkSend = observer(
               onCompose={record => {
                 const previous = record.spec;
                 setType(previous?.type ?? 'text');
-                setText(record.editedText || previous?.text || record.text);
+                setText(
+                  record.editedText ||
+                    (previous?.type === 'gif'
+                      ? previous.text
+                      : previous?.text || record.text),
+                );
                 setMedia(previous?.media);
                 setContactName(previous?.contactName ?? '');
                 setContactPhone(previous?.contactPhone ?? '');
@@ -1279,7 +1310,7 @@ const BulkSend = observer(
                       : undefined
                 }
                 variant="contained"
-                disabled={disabled || chosen.length === 0}
+                disabled={disabled || chosen.length === 0 || gifPending}
                 onClick={prepare}
               >
                 检查并发送
