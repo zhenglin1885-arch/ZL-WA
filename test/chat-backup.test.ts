@@ -425,6 +425,50 @@ test('exports account-first folders isolating different accounts and login owner
   }
 });
 
+test('shortens phone titles only in backup file names and directory links for daily and full exports', async () => {
+  const store = create();
+  const now = new Date(2026, 11, 24, 23, 31).getTime();
+  const p = packet(now);
+  const chats = [
+    ['5511999380134@c.us', '+55 11 99938-0134', '380134'],
+    ['111111111111@lid', '\u200E+1 (202) 538‑0134\u200E', '380134'],
+    ['442079000042@c.us', '442079000042', '000042'],
+    ['12345678901@c.us', '12345678901@c.us', '678901'],
+    ['222222222222@lid', '222222222222@lid', '222222222222@lid'],
+    ['666666666666@lid', '666666666666', '666666666666'],
+    ['333333333333@c.us', '客户 12345678', '客户 12345678'],
+    ['444444444444@c.us', '43', '43'],
+    ['555555555555@g.us', '123456789', '123456789'],
+  ];
+  for (const [chatId, chatName] of chats)
+    store.ingest('account-a', { ...p, chatId, chatName });
+  await store.catchUp(now);
+  await create().export('all');
+
+  for (const period of [backupDay(now), '全部聊天记录']) {
+    const folder = join(dir, 'exports', 'Account-456789', period);
+    const files = readdirSync(folder);
+    const index = readFileSync(join(folder, '目录.html'), 'utf8');
+    expect(files).toHaveLength(chats.length + 1);
+    expect(index).not.toContain('+55 11');
+    expect(index).not.toContain('442079000042');
+    for (const [chatId, title, label] of chats) {
+      const suffix = createHash('sha256')
+        .update(`account-a:${p.ownerId}:${chatId}`)
+        .digest('hex')
+        .slice(0, 8);
+      const file = `${label}-${suffix}.html`;
+      expect(files).toContain(file);
+      expect(index).toContain(
+        `href="${encodeURIComponent(file)}">${label}</a>`,
+      );
+      expect(readFileSync(join(folder, file), 'utf8')).toContain(
+        `<h1>${title}</h1>`,
+      );
+    }
+  }
+});
+
 test('names account folders after WhatsApp nickname and final six phone digits, preserving the folder after restart', async () => {
   const store = create();
   const p = {

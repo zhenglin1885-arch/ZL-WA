@@ -77,6 +77,20 @@ const safeName = (v: string) =>
     .replaceAll(/[\u0000-\u001F"*/:<>?\\|]/g, '_')
     .replace(/[ .]+$/, '')
     .slice(0, 65) || '聊天';
+const chatExportLabel = ({ chatName, chatId }: Shard) => {
+  // A group subject can itself be a number. Only shorten phone-only private titles.
+  if (chatId.endsWith('@g.us')) return chatName;
+  const title = chatName
+    .normalize('NFKC')
+    .replaceAll(/[\p{Bidi_Control}\u200B\uFEFF]/gu, '')
+    .trim();
+  // WhatsApp sometimes falls back to the chat ID. Only a c.us ID is a phone.
+  if (chatId === `${title}@lid`) return chatName;
+  const number =
+    title === chatId && chatId.endsWith('@c.us') ? title.split('@')[0] : title;
+  const digits = number.replaceAll(/[\s().\u2010-\u2015-]/g, '');
+  return /^\+?\d{6,16}$/.test(digits) ? digits.slice(-6) : chatName;
+};
 const page = (title: string, body: string) =>
   `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>${escape(title)}</title><style>body{font:16px/1.6 system-ui,sans-serif;background:#eef2f5;color:#17212b;max-width:1000px;margin:auto;padding:28px}a{color:#126bc5}header{padding:16px;background:white;border-radius:12px;margin-bottom:20px}.message{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;padding:12px 18px;margin:14px 15% 14px 0;border-radius:12px}.out{background:#d9fdd3;margin:14px 0 14px 15%}small{color:#62717a}.translation{border-top:1px dashed #95a3ad;padding-top:8px;margin-top:8px;color:#785400}img{max-width:100%;max-height:700px;border-radius:8px}li{margin:12px 0}h1{font-size:24px}</style>${body}</html>`;
 
@@ -556,7 +570,8 @@ export default class ChatBackup {
       const folder = foldersByAccount.get(
         `${shard.accountId}:${shard.ownerId}`,
       )!;
-      const name = `${safeName(shard.chatName)}-${key.slice(0, 8)}.html`;
+      const chatLabel = chatExportLabel(shard);
+      const name = `${safeName(chatLabel)}-${key.slice(0, 8)}.html`;
       const account = accounts.get(folder) || {
         name: profiles.get(`${shard.accountId}:${shard.ownerId}`)!.accountName,
         links: [],
@@ -610,7 +625,7 @@ export default class ChatBackup {
       }
       account.files[name] = hash.digest('hex');
       account.links.push(
-        `<li><a href="${escape(encodeURIComponent(name))}">${escape(shard.chatName)}</a> <small>${messages.length} 条消息</small></li>`,
+        `<li><a href="${escape(encodeURIComponent(name))}">${escape(chatLabel)}</a> <small>${messages.length} 条消息</small></li>`,
       );
     }
     for (const [folder, account] of accounts) {
