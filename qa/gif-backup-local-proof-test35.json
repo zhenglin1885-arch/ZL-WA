@@ -1,0 +1,162 @@
+{
+  "commit": "0812d3cb0bd11f117ea56fcd7e0a96922f9ffa79",
+  "unitTests": {
+    "passed": 1136,
+    "skipped": 0,
+    "total": 1136,
+    "suitesPassed": 96
+  },
+  "browser": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reply",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "groups",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      },
+      {
+        "feature": "reactions",
+        "unicodeNumbers": true,
+        "shortNumbersRanked": true,
+        "idSearch": true,
+        "selectionsPreserved": true,
+        "accountFilterPreserved": true
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "order": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "names": [
+          "Account A · Group ⑫",
+          "Account A · Alpha"
+        ]
+      },
+      {
+        "feature": "reply",
+        "names": [
+          "Account A · Group ⑫",
+          "Account A · Alpha"
+        ]
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "groupPresets": {
+    "passed": true,
+    "cases": [
+      {
+        "feature": "bulk",
+        "dark": false,
+        "save": 1,
+        "restored": 1,
+        "explicitClear": 2
+      },
+      {
+        "feature": "reply",
+        "dark": false,
+        "save": 1,
+        "restored": 1,
+        "explicitClear": 2
+      },
+      {
+        "feature": "bulk",
+        "dark": true,
+        "save": 1,
+        "restored": 1,
+        "explicitClear": 2
+      },
+      {
+        "feature": "reply",
+        "dark": true,
+        "save": 1,
+        "restored": 1,
+        "explicitClear": 2
+      }
+    ],
+    "uncaughtErrors": 0,
+    "realMessagesSent": 0,
+    "realGroupMutations": 0
+  },
+  "translation": {
+    "result": {
+      "initial": 8,
+      "retry": [
+        "Hello, sample 1"
+      ],
+      "timeout": [
+        "Hello, sample 0"
+      ],
+      "exhausted": 0,
+      "pending": 0,
+      "sideIgnored": true,
+      "menu": "Reply",
+      "translations": 6
+    },
+    "errors": []
+  },
+  "compiled": {
+    "commit": "0812d3cb0bd11f117ea56fcd7e0a96922f9ffa79",
+    "packaged": true,
+    "checkedModules": 11,
+    "nativeGifMapping": true,
+    "replyUnchanged": true,
+    "backupNamesAndLinks": true,
+    "sameSuffixIsolated": true,
+    "realMessagesSent": 0
+  },
+  "gif": [
+    {
+      "feature": "bulk",
+      "dark": false,
+      "ext": "mp4",
+      "preview": true,
+      "invalidBlocked": true,
+      "queue": "gif"
+    },
+    {
+      "feature": "reply",
+      "dark": false,
+      "unchanged": true
+    },
+    {
+      "feature": "bulk",
+      "dark": true,
+      "ext": "webm",
+      "preview": true,
+      "invalidBlocked": true,
+      "queue": "gif"
+    },
+    {
+      "feature": "reply",
+      "dark": true,
+      "unchanged": true
+    }
+  ]
+}

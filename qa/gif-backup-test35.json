@@ -1,0 +1,25 @@
+{
+  "version": "7.4.0",
+  "testVersion": "test35",
+  "sourceBase": "0812d3cb0bd11f117ea56fcd7e0a96922f9ffa79",
+  "realAccountVerified": false,
+  "unitTests": {
+    "passed": 1136,
+    "skipped": 0,
+    "total": 1136,
+    "suitesPassed": 96
+  },
+  "packagingFiles": [
+    ".github/workflows/windows-gif-backup-test35.yml",
+    "qa/gif-backup-local-proof-test35.json",
+    "docs/GIF-BACKUP-TEST35.md",
+    "qa/verify-gif-backup-test35.cjs",
+    "qa/gif-backup-test35.json"
+  ],
+  "packagingHashes": {
+    ".github/workflows/windows-gif-backup-test35.yml": "054c1751d8ecf2b3ab0228583f270535aa4119bd8b88284e4a7cde2b78ce9576",
+    "qa/gif-backup-local-proof-test35.json": "9fe42d8497573d638b5e9007b277dd7b9748b15cd3e223375b6b65e029c05088",
+    "docs/GIF-BACKUP-TEST35.md": "536acb6b81e8e149ee01d83105b10a086ea8ce38ff736e6175409408237abe77",
+    "qa/verify-gif-backup-test35.cjs": "c0dc550ac0f6308baea88fe49c3b9387a68b1c1da880aa4d75e6e2d10c866c96"
+  }
+}
